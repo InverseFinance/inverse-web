@@ -18,6 +18,13 @@ const redirects = async () => {
       permanent: false,
     },
     {
+      // exact match only: /firm/[market], /firm/admin, etc. are not redirected.
+      // pages/firm/index.tsx redirects too, for client-side navigations (Link / router.push)
+      source: '/firm',
+      destination: 'https://firm.inverse.finance/markets',
+      permanent: false,
+    },
+    {
       source: '/firm/users',
       destination: '/transparency/dbr#Users',
       permanent: false,
