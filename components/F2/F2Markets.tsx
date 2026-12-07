@@ -2,7 +2,6 @@ import { Badge, Flex, HStack, Stack, Text, useMediaQuery, VStack, Input as Chakr
 import { shortenNumber, smartShortNumber } from "@app/util/markets";
 import Container from "@app/components/common/Container";
 import { useAccountF2Markets, useDBRMarketsSSR, useDBRPrice } from '@app/hooks/useDBR';
-import { useRouter } from 'next/router';
 import { useAccount } from '@app/hooks/misc';
 import { calculateNetApy, getRiskColor } from "@app/util/f2";
 import { BigImageButton } from "@app/components/common/Button/BigImageButton";
@@ -603,7 +602,6 @@ export const F2Markets = ({
     const account = useAccount();
     const { priceUsd: dbrPrice, priceDola: dbrPriceDola, dolaUsd: dolaUsdPrice } = useDBRPrice();
     const accountMarkets = useAccountF2Markets(markets, account);
-    const router = useRouter();
     // const { firmTvls, isLoading: tvlLoading } = useFirmTVL();
     const { themeStyles, themeName } = useAppTheme();
     const [showMyPositions, setShowMyPositions] = useState(true);
@@ -656,8 +654,7 @@ export const F2Markets = ({
 
     const openMarket = (market: any) => {
         gaEvent({ action: `FiRM-list-open-market-${market.name}` });
-        const newPath = router.asPath.replace(router.pathname, `/firm/${market.name}`);
-        router.push(newPath);
+        window.location.href = `https://firm.inverse.finance/markets/${encodeURIComponent(market.name)}`;
     }
 
     // hide phasing out markets if user has no debt or deposits in it
