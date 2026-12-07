@@ -63,7 +63,7 @@ const PT_USDE_MARKET_CONFIG = {
     rewardTypeLabel: 'Fixed Yield',
     badgeProps: { bgColor: 'success', color: 'contrastMainTextColor' },
     isInv: false,
-    noZap: true,
+    noZap: false,
     fixedFeed: false,
     aleTransformerType: 'marketAddressAndAmountAndPendleData' as const,
 };
