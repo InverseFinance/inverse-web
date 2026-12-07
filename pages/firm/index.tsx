@@ -25,7 +25,6 @@ import { JuniorMessage } from '@app/components/JuniorTranches/JuniorMessage'
 import { MonolithInvUSDMessage } from '@app/components/Monolith/MonolithInvUSDMessage'
 import { JsonLd } from '@app/components/common/JsonLd'
 import { NewFirmVideo } from '@app/components/F2/NewFirmVideo'
-import { getSsrDbr, getSsrDolaCirculatingSupply, getSsrDolaPrice, getSsrFirmMarkets, getSsrFirmMarketsDisplay, getSsrFirmTvl, SSR_FALLBACK_CACHE_CONTROL } from '@app/util/ssr'
 
 export const F2PAGE = ({
     isTwitterAlert = false,
@@ -331,40 +330,14 @@ export const F2PAGE = ({
     )
 }
 
-export async function getServerSideProps(context) {
-    const vnetPublicId = context.query?.vnetPublicId || '';
-
-    // an api failure falls back to cached data (flagged by isFallback) instead of failing the page
-    const results = await Promise.all([
-        getSsrFirmMarkets(vnetPublicId),
-        getSsrFirmTvl(),
-        getSsrDolaCirculatingSupply(),
-        getSsrDbr(),
-        getSsrDolaPrice(),
-        getSsrFirmMarketsDisplay(),
-    ]);
-    const [
-        marketsData,
-        firmTvlData,
-        currentCirculatingSupply,
-        dbrData,
-        dolaPriceData,
-        marketsDisplaysData,
-    ] = results.map(r => r.data);
-    const hasOutdatedData = results.some(r => r.isFallback);
-
-    context.res.setHeader('Cache-Control', hasOutdatedData ? SSR_FALLBACK_CACHE_CONTROL : 'public, s-maxage=90, stale-while-revalidate=120');
+// /firm now lives on the new app. next.config.js redirects full page loads, but its redirects
+// don't apply to client-side navigations (Link / router.push), so the page redirects as well.
+// F2PAGE is still rendered by /x/firm, which has its own getServerSideProps.
+export async function getServerSideProps() {
     return {
-        props: {
-            marketsData,
-            firmTvlData,
-            currentCirculatingSupply,
-            dbrPriceUsd: dbrData?.priceUsd ?? null,
-            dolaPriceUsd: dolaPriceData?.['dola-usd'] || 1,
-            globalMessage: marketsDisplaysData?.data?.globalMessage ?? null,
-            globalMessageStatus: marketsDisplaysData?.data?.globalMessageStatus ?? null,
-            globalMessageTimestamp: marketsDisplaysData?.data?.globalMessageTimestamp ?? null,
-            hasOutdatedData,
+        redirect: {
+            destination: 'https://firm.inverse.finance/markets',
+            permanent: false,
         },
     };
 }
