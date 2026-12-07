@@ -418,7 +418,8 @@ export const useLastDBRReplenishments = (account?: string): SWR & {
   const { markets } = useDBRMarkets();
 
   const eventsWithMarket = (data?.events || []).map(e => {
-    const market = markets?.find(m => m.address === e.marketAddress);
+    // event addresses are checksummed
+    const market = markets?.find(m => m.address.toLowerCase() === e.marketAddress?.toLowerCase());
     return {
       ...e,
       key: `${e.txHash}-${e.account}-${e.marketAddress}`,
@@ -445,7 +446,8 @@ export const useDBRReplenishments = (account?: string): SWR & {
   const { markets } = useDBRMarkets();
 
   const eventsWithMarket = (data?.events || []).map(e => {
-    const market = markets?.find(m => m.address === e.marketAddress);
+    // event addresses are checksummed
+    const market = markets?.find(m => m.address.toLowerCase() === e.marketAddress?.toLowerCase());
     return {
       ...e,
       key: `${e.txHash}-${e.account}-${e.marketAddress}`,

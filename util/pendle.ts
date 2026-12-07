@@ -148,10 +148,10 @@ export const getPendleSwapData = async (
     aleAddress: string,
 ) => {
     const ptUsdeMarket = PT_USDE_MARKETS.find(({ collateral }) =>
-        collateral === buyToken.toLowerCase() || collateral === sellToken.toLowerCase()
+        [buyToken.toLowerCase(), sellToken.toLowerCase()].includes(collateral.toLowerCase())
     );
     if (ptUsdeMarket) {
-        const isLeverage = ptUsdeMarket.collateral === buyToken.toLowerCase();
+        const isLeverage = ptUsdeMarket.collateral.toLowerCase() === buyToken.toLowerCase();
         const receiver = isLeverage ? PT_USDE_HELPER : aleAddress;
         return getPtUsdeSwapData(buyToken, sellToken, sellAmount, slippagePercentage, receiver, isLeverage);
     }
