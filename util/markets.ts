@@ -808,6 +808,8 @@ export const getFirmMarketsApys = async (provider, invApr, cachedData) => {
         getMonolithStakedVaultApy('0xfa80c7349cC2357C42A64C2954B24B1a61C29435'),
         // SwanUSD-DOLA, stakedao
         getStakedaoVaultApy('0xfb77f231D8006A5da17503aa3EF38bFd2092453F'),
+        // sinvUSD-DOLA, stakedao
+        getStakedaoVaultApy('0xc26B3B2d60985606da7381826AC7da9F5382c176'),
     ]);
 
     let [
@@ -844,6 +846,7 @@ export const getFirmMarketsApys = async (provider, invApr, cachedData) => {
         ysyBOLDData,
         sSwanUSDData,
         swanUsdDolaStakedaoData,
+        sinvUsdDolaStakedaoData,
     ] = externalYieldResults.map(r => {
         return r.status === 'fulfilled' ? r.value : {};
     });
@@ -904,6 +907,7 @@ export const getFirmMarketsApys = async (provider, invApr, cachedData) => {
         'ysyBOLD': ysyBOLDData?.apy || 0,
         'sSwanUSD': sSwanUSDData?.apy || 0,
         'swanUSD-DOLA': swanUsdDolaStakedaoData?.apy || 0,
+        'sinvUSD-DOLA': sinvUsdDolaStakedaoData?.apy || 0,
     };
 }
 
