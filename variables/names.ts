@@ -150,6 +150,7 @@ const namedAddresses: { [key: string]: string } = {
     '0x683a904DA9CD1B3A2326B7bC110a44eCceD8362a': 'FiRMreUSD-sDOLA-StakeDaoEscrow',
     '0xD591d4573e867967596a934724AA8492b025A22c': 'FiRMsSwanUSD-StakingRewardsEscrow',
     '0x498838E3866C8DA3d26eddF479642eDf9df4E857': 'FiRMSwanUSD-DOLA-StakeDaoEscrow',
+    '0x7c694EA6aBAd2d78c8dCDDa99FE176F06a0464Ea': 'FiRMsinvUSD-DOLA-StakeDaoEscrow',
     '0x545C963eB523199969cf0298395EeAdcE514b691': 'FiRMViewer',
     '0x20C7349f6D6A746a25e66f7c235E96DAC880bc0D': 'FiRMBorrowController-v1',
     '0x44B7895989Bc7886423F06DeAa844D413384b0d6': 'FiRMBorrowController-v1.1',
@@ -241,6 +242,7 @@ const namedAddresses: { [key: string]: string } = {
     '0x48d670D189B4b48757992D36897bCa6E3f889040': 'reUSD-sDOLA clp',
     '0x7c439Df9ADE8831180EA4D546c1E910D4Ba71a86': 'yv-reUSD-sDOLA',
     '0x123B0134930BD5cF8f26b3E3c621acbc791A294b': 'DOLA-swanUSD clp',
+    '0xfE1afC1F92D23225f87b359560Fbf49da6E4f8bd': 'DOLA-sinvUSD clp',
     '0xE00bd3Df25fb187d6ABBB620b3dfd19839947b81': 'PT-sUSDe-27MAR25',
     '0xb7de5dFCb74d25c2f21841fbd6230355C50d9308': 'PT-sUSDe-29MAY25',
     '0x3b3fB9C57858EF816833dC91565EFcd85D96f634': 'PT-sUSDe-31JUL25',
@@ -263,6 +265,7 @@ const namedAddresses: { [key: string]: string } = {
     '0x017EC76D2f32D018CbB0f9Ae507d5E5F9BdCeE3c': 'StakeDaoVault-scrvUSD-sDOLA',
     '0xDe380abFB5a7117B92A868Ebe828E560BeBd1ECC': 'StakeDaoVault-reUSD-sDOLA',
     '0xfb77f231D8006A5da17503aa3EF38bFd2092453F': 'StakeDaoVault-swanUSD-DOLA',
+    '0xc26B3B2d60985606da7381826AC7da9F5382c176': 'StakeDaoVault-sinvUSD-DOLA',
     '0x93b4B9bd266fFA8AF68e39EDFa8cFe2A62011Ce0': 'StakeDaoAccountant',
     // partners
   '0x58dCB47956De1e99B1AF0ceb643727EF66aF4647': 'DWF Swapper',
