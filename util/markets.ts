@@ -572,6 +572,26 @@ export const getYearnVaultKongApy = async (vaultId: string) => {
     }
 };
 
+// yBOLD products (yBOLD, st-yBOLD): the "Est. APY" shown by yearn.fi, ie the max of the 7-day net apy and the apr oracle's net apy,
+// the 30-day net apy is only a fallback
+export const getYBoldVaultApy = async (vaultId: string) => {
+    try {
+        const response = await fetch(`https://kong.yearn.fi/api/rest/snapshot/1/${vaultId}`);
+        const data = await response.json();
+        const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+        const estimatedApys = [
+            data?.apy?.weeklyNet ?? data?.performance?.historical?.weeklyNet,
+            data?.performance?.oracle?.netAPY,
+        ].filter(isNumber);
+        const thirtyDayApy = data?.apy?.monthlyNet ?? data?.performance?.historical?.monthlyNet ?? data?.apy?.net;
+        const apy = estimatedApys.length > 0 ? Math.max(...estimatedApys) : isNumber(thirtyDayApy) ? thirtyDayApy : 0;
+        return { apy: apy * 100 };
+    } catch (e) {
+        console.log(`Failed to fetch APY for Yearn vault ${vaultId}:`, e);
+        return { apy: 0 };
+    }
+};
+
 const getYearnVaultApyViaKong = async (vaultId: string) => {
     try {
         const response = await fetch("https://kong.yearn.farm/api/gql?explorerURLState=N4IgJg9gxgrgtgUwHYBcQC4QEcYIE4CeABAGoCGMANigBQAkUAFmQJZICSY6R7qANETpkwYPAgDO47gGUUeNgHMAlEWAAdPGqREiANwrUaTVhy6DjbTgOGiJUwTbGSV6zdp1EyAB2KutHjyQEFA1-AKIAdwQEAGtKAgA5YND3ALgIVEZ4pJC3cKIFPAhJAEEvTTyPAF8UnRq3KpA+EH15MgAjSgkMED93NRALUwHuAEY+WqIBxzsRqZAABgAPACYAdgAhAFY1gGYATgQVleF9hd3d9qgNgDNR-ZWFrf3R47BRgDZLj-OAFn2ACIDFKNZpeYooG6UFgKRgoADyXnwZBQLAy0ig8i8aEwICqQA", {
@@ -804,7 +824,8 @@ export const getFirmMarketsApys = async (provider, invApr, cachedData) => {
         getYearnVaultApyViaKong('0x7c439Df9ADE8831180EA4D546c1E910D4Ba71a86'),
         getDefiLlamaApy('7255c661-892b-4c4c-b869-537a1326b669'),
         getSCoinStakingApy('0x3FF361197036Ae1d24B939146D8a449A80F8427d', provider),
-        getYearnVaultApyViaKong('0x23346B04a7f55b8760E5860AA5A77383D63491cD'),
+        // ysyBOLD
+        getYBoldVaultApy('0x23346B04a7f55b8760E5860AA5A77383D63491cD'),
         getMonolithStakedVaultApy('0xfa80c7349cC2357C42A64C2954B24B1a61C29435'),
         // SwanUSD-DOLA, stakedao
         getStakedaoVaultApy('0xfb77f231D8006A5da17503aa3EF38bFd2092453F'),
