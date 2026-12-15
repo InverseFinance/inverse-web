@@ -137,16 +137,24 @@ async function getKyberShortLivedSources(): Promise<string[]> {
 }
 
 const kyberswapCommon = { aggregator: "kyberswap", exchangeProxy: '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5' }
-// KyberSwap API
+// KyberSwap API: the API gateway with our API key (higher rate limits), else the public endpoint (the gateway requires a key)
+const getKyberSwapApi = (): { baseUrl: string, headers: Record<string, string> } => {
+  const apiKey = process.env.KYBERSWAP_API_KEY;
+  return apiKey
+    ? { baseUrl: 'https://api.kyberswap.com/swap/ethereum/api/v1', headers: { 'X-Api-Key': apiKey } }
+    : { baseUrl: 'https://aggregator-api.kyberswap.com/ethereum/api/v1', headers: { 'x-client-id': 'inverse-finance' } };
+}
+
 async function getKyberSwapQuote(params: SwapExecuteParams): Promise<SwapQuote> {
   try {
     const excludedSources = [...(params.durableOnly ? await getKyberShortLivedSources() : []), ...(params.excludedProtocols || [])];
     const excluded = (excludedSources.length ? `&excludedSources=${excludedSources.join(',')}` : '')
       + (params.excludedPools?.length ? `&excludedPools=${params.excludedPools.join(',')}` : '');
-    const response = await fetch(`https://aggregator-api.kyberswap.com/ethereum/api/v1/routes?tokenIn=${params.fromToken}&tokenOut=${params.toToken}&amountIn=${params.amountIn}${excluded}`, {
+    const kyberswapApi = getKyberSwapApi();
+    const response = await fetch(`${kyberswapApi.baseUrl}/routes?tokenIn=${params.fromToken}&tokenOut=${params.toToken}&amountIn=${params.amountIn}${excluded}`, {
       headers: {
         "Accept": "application/json",
-        "x-client-Id": "inverse-finance",
+        ...kyberswapApi.headers,
       },
     });
 
@@ -173,11 +181,12 @@ async function getKyberSwapQuote(params: SwapExecuteParams): Promise<SwapQuote> 
 
 async function getKyberSwapSwapData(params: SwapExecuteParams): Promise<SwapQuote> {
   try {
-    const response = await fetch(`https://aggregator-api.kyberswap.com/ethereum/api/v1/route/build`, {
+    const kyberswapApi = getKyberSwapApi();
+    const response = await fetch(`${kyberswapApi.baseUrl}/route/build`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-client-Id": "inverse-finance",
+        ...kyberswapApi.headers,
       },
       body: JSON.stringify({
         routeSummary: params.routeSummary,
