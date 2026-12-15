@@ -14,7 +14,7 @@ const { F2_MARKETS, DBR } = getNetworkConfigConstants();
 
 export const DBR_SPENDERS_CACHE_KEY = `f2dbr-v1.0.7`;
 
-export default async function handler(req, res) {  
+export default async function handler(req, res) {
   const { cacheFirst } = req.query;
   try {
     const cacheDuration = 300;
@@ -44,7 +44,7 @@ export default async function handler(req, res) {
 
     dbrUsers = [...new Set(dbrUsers)];
 
-    const [signedBalanceBn, debtsBn, triDbrLpBalancesBn, triDbrLpBalances2Bn, uniswapV4PoolManagerBalanceBn] = await getGroupedMulticallOutputs(
+    const [signedBalanceBn, debtsBn, triDbrLpBalancesBn, triDbrLpBalances2Bn, uniswapV4PoolManagerBalanceBn, dbrDolaLpBn] = await getGroupedMulticallOutputs(
       [
         dbrUsers.map(u => {
           return { contract: dbrContract, functionName: 'signedBalanceOf', params: [u] }
@@ -79,12 +79,21 @@ export default async function handler(req, res) {
             fallbackValue: BigNumber.from('0'),
           }
         ],
+        // dbr dola lp
+        [
+          {
+            contract: dbrContract,
+            functionName: 'balanceOf',
+            params: ['0x602462247fF487FBf3E091f98D505F73a205e3A0'],
+            fallbackValue: BigNumber.from('0'),
+          }
+        ],
       ]
     );
 
     const circSupply =  parseFloat((await getCacheFromRedis(dbrCircSupplyCacheKey, false)) || '0');
 
-    const lpsDbrBalance = getBnToNumber(triDbrLpBalancesBn[0].add(triDbrLpBalances2Bn[0].add(uniswapV4PoolManagerBalanceBn[0])));
+    const lpsDbrBalance = getBnToNumber(triDbrLpBalancesBn[0].add(dbrDolaLpBn[0]).add(triDbrLpBalances2Bn[0].add(uniswapV4PoolManagerBalanceBn[0])));
 
     const activeDbrHolders = signedBalanceBn.map((bn, i) => {
       const signedBalance = getBnToNumber(bn);
