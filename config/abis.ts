@@ -507,7 +507,7 @@ export const F2_MARKET_ABI = [
 ];
 
 export const F2_HELPER_ABI = [
-  "function curvePool() view returns(address)",
+  "function dbrSwap() view returns(address)",
   "function depositBuyDbrAndBorrowOnBehalf(address market, uint collateralAmount, uint dolaAmount, uint maxDolaIn, uint duration, uint deadline, uint8 v, bytes32 r, bytes32 s) public",
   "function depositNativeEthBuyDbrAndBorrowOnBehalf(address market, uint dolaAmount, uint maxDolaIn, uint duration, uint deadline, uint8 v, bytes32 r, bytes32 s) public payable",
   "function depositNativeEthAndBorrowOnBehalf(address market, uint dolaAmount, uint deadline, uint8 v, bytes32 r, bytes32 s) public payable",

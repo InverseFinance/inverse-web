@@ -1,7 +1,9 @@
-import { DEFAULT_FIRM_HELPER_TYPE } from '@app/config/constants';
+import { ALE_V5, ALE_V6, DEFAULT_FIRM_HELPER_TYPE } from '@app/config/constants';
 import { FEDS_PARAMS } from '@app/config/feds-params';
 import { NetworkIds } from '@app/types';
 import { FIRM_MARKETS } from './firm-markets';
+
+const ale = ALE_V6?.address || ALE_V5;
 
 const mainConfig = {
     INVDOLASLP: '0x5BA61c0a8c4DccCc200cd0ccC40a5725a426d002',
@@ -35,9 +37,9 @@ const mainConfig = {
     // f2ale: '0x5233f4C2515ae21B540c438862Abb5603506dEBC',
     // f2ale: '0x4dF2EaA1658a220FDB415B9966a9ae7c3d16e240',
     // f2ale: '0x39D167Fe676EFC3be49bE874a37349A5D89f9058',
-    f2ale: '0x43Fa5E63253b00D5e34f42e711D734A058142055',
+    f2ale: ale,
     // in current version dbr helper is same address as ale
-    f2helper: '0x43Fa5E63253b00D5e34f42e711D734A058142055',
+    f2helper: ale,
     f2dbrRewardsHelper: '0x3363Ad5780316Fd5180Bb9F34297B533fb9cB335',
     f2markets: FIRM_MARKETS,
     feds: FEDS_PARAMS,

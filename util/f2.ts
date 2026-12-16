@@ -1,5 +1,5 @@
 import { F2_HELPER_ABI, F2_MARKET_ABI, F2_ESCROW_ABI } from "@app/config/abis";
-import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, INV_FEED, AERO_DBR_POOL, ALE_V5, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
+import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, INV_FEED, AERO_DBR_POOL, ALE_V6, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
 import { F2Market } from "@app/types";
 import { BlockTag, JsonRpcSigner, Web3Provider } from "@ethersproject/providers";
 import { BigNumber, Contract, providers } from "ethers";
@@ -36,6 +36,9 @@ export const getFirmSignature = (
         try {
             if (!signer) { resolve(null) }
             const from = await signer.getAddress();
+            if (ALE_V6 && type === 'BorrowOnBehalf' && await signer.provider.getCode(from) !== '0x') {
+                throw new Error('Borrowing through ALE requires a wallet without delegated code');
+            }
             const marketContract = new Contract(market, F2_MARKET_ABI, signer);
 
             const domain = { name: 'DBR MARKET', version: '1', chainId: CHAIN_ID, verifyingContract: market }
@@ -137,8 +140,8 @@ export const getHelperDolaAndDbrParams = (
     approx: DbrApprox,
 ) => {
     const durationSecs = Math.ceil(durationDays * ONE_DAY_SECS);
-    // ALE v5 takes exact DOLA in and minimum DBR out on both pools
-    if (helperType === 'curve-v2') {
+    // ALE takes exact DOLA in and minimum DBR out
+    if (ALE_V6 || helperType === 'curve-v2') {
         return { dolaParam: approx.dolaForDbrWithSlippage.toString(), dbrParam: approx.minDbr.toString() };
     } else if (helperType === 'balancer') {
         return { dolaParam: approx.maxDola.toString(), dbrParam: durationSecs.toString() };
@@ -162,26 +165,23 @@ export const f2approxDbrAndDolaNeeded = async (
         return formatDbrApprox(dolaAmount, zero, zero, zero, zero);
     }
 
-    if (helperType === 'curve-v2') {
-        const pool = await helperContract.curvePool();
-        if (pool.toLowerCase() !== '0x66da369fc5dbba0774da70546bd20f2b242cd34d') {
-            const adapter = new Contract(pool, ['function POOL() view returns(address)'], signer);
-            const [expectedPool, response] = await Promise.all([
-                adapter.POOL(),
-                fetch(`/api/dbr/quote?amount=${dolaAmount}&durationSecs=${durationSecs}&slippageBps=${slippageBps}`),
-            ]);
-            if (!response.ok) throw new Error('Could not quote the DBR purchase');
-            const quote = await response.json();
-            const cost = BigNumber.from(quote.dolaIn);
-            const out = BigNumber.from(quote.dbrOut);
-            const min = out.mul(10000 - slippageBps).div(10000);
-            if (quote.pool !== expectedPool || !(quote.timestamp > Date.now() - 60000) || cost.lte(0) ||
-                !min.eq(quote.minDbr) || min.mul(365 * ONE_DAY_SECS).lt(dolaAmount.add(cost).mul(durationSecs))) {
-                throw new Error('Invalid DBR quote');
-            }
-            // Aero already includes slippage and the extra debt in the quote
-            return formatDbrApprox(dolaAmount, cost, cost, out, min);
+    if (ALE_V6) {
+        const [executor, response] = await Promise.all([
+            helperContract.dbrSwap(),
+            fetch(`/api/dbr/quote?amount=${dolaAmount}&durationSecs=${durationSecs}&slippageBps=${slippageBps}`),
+        ]);
+        if (executor === BURN_ADDRESS || executor.toLowerCase() !== ALE_V6.executor.toLowerCase()) throw new Error('Unknown DBR swap executor');
+        if (!response.ok) throw new Error('Could not quote the DBR purchase');
+        const quote = await response.json();
+        const cost = BigNumber.from(quote.dolaIn);
+        const out = BigNumber.from(quote.dbrOut);
+        const min = out.mul(10000 - slippageBps).div(10000);
+        if (quote.pool !== AERO_DBR_POOL || !(quote.timestamp > Date.now() - 60000) || cost.lte(0) ||
+            !min.eq(quote.minDbr) || min.mul(365 * ONE_DAY_SECS).lt(dolaAmount.add(cost).mul(durationSecs))) {
+            throw new Error('Invalid DBR quote');
         }
+        // Aero already includes slippage and the extra debt in the quote
+        return formatDbrApprox(dolaAmount, cost, cost, out, min);
     }
 
     const _iterations = iterations || (helperType === 'balancer' ? 8 : 20);
@@ -458,14 +458,8 @@ export const getDBRRiskColor = (timestamp: number, comparedTo: number) => {
 }
 
 // Follow ALE at the requested block so historical prices survive the pool switch
-const isAeroDbrPool = async (provider: providers.Provider, blockTag: number) => {
-    if (blockTag < 26642905) return false; // before the migration
-    const ale = new Contract(ALE_V5, ['function curvePool() view returns(address)'], provider);
-    const pool = await ale.curvePool({ blockTag });
-    if (pool.toLowerCase() === '0x66da369fc5dbba0774da70546bd20f2b242cd34d') return false;
-    const adapter = new Contract(pool, ['function POOL() view returns(address)'], provider);
-    if (await adapter.POOL({ blockTag }) !== AERO_DBR_POOL) throw new Error('Unknown DBR pool');
-    return true;
+const isAeroDbrPool = (block: number) => {
+    return !!ALE_V6 && block >= ALE_V6.fromBlock;
 }
 
 const getAeroDbrPrice = async (provider: providers.Provider, blockTag: number) => {
@@ -494,7 +488,7 @@ export const getInvPriceUsd = async (provider: providers.Provider, blockTag: Blo
 
 export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: number) => {
     const blockTag = block ?? await SignerOrProvider.getBlockNumber();
-    if (await isAeroDbrPool(SignerOrProvider, blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
+    if (isAeroDbrPool(blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         ['function price_oracle(uint) public view returns(uint)'],
@@ -506,7 +500,7 @@ export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: 
 }
 
 export const getHistoricDbrPrice = async (SignerOrProvider: providers.Provider, block: number) => {
-    if (await isAeroDbrPool(SignerOrProvider, block)) {
+    if (isAeroDbrPool(block)) {
         const [price, dolaUsd, invUsd] = await Promise.all([
             getAeroDbrPrice(SignerOrProvider, block),
             getDolaUsdPriceOnCurve(SignerOrProvider, block),

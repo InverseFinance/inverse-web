@@ -27,7 +27,7 @@ import { AutoBuyDbrDurationInputs, DbrHelperSwitch, SellDbrInput } from './FirmF
 import { FirmBorroInputwSubline, FirmCollateralInputTitle, FirmDebtInputTitle, FirmDepositRecipient, FirmExitModeSwitch, FirmExtendMarketLoanButton, FirmLeverageSwitch, FirmRepayInputSubline, FirmWethSwitch, FirmWithdrawInputSubline } from './FirmFormSubcomponents'
 import { BigNumber } from 'ethers'
 import { isAddress } from 'ethers/lib/utils'
-import { BURN_ADDRESS } from '@app/config/constants'
+import { ALE_V6, BURN_ADDRESS } from '@app/config/constants'
 import { useMultisig } from '@app/hooks/useSafeMultisig'
 import { ErrorMessage, InfoMessage, WarningMessage } from '@app/components/common/Messages'
 import { TOKEN_IMAGES } from '@app/variables/images'
@@ -162,6 +162,9 @@ export const F2CombinedForm = ({
     const isWithdrawOnlyCase = 'withdraw' === MODES[mode];
     const isDepositOnlyCase = 'deposit' === MODES[mode];
     const isSigNeeded = useLeverageInMode || ((isBorrowCase || isWithdrawCase) && isAutoDBR) || ((isDepositCase || isWithdrawCase) && isUseNativeCoin);
+
+    const canBorrowWithAle = !ALE_V6 || (!hasCode && !isMultisig);
+    const blockedAleBorrow = isBorrowCase && isSigNeeded && !canBorrowWithAle;
 
     const handleWithdrawMax = () => {
         if (!signer) { return }
@@ -411,7 +414,7 @@ export const F2CombinedForm = ({
 
     const disabledConditions = {
         'deposit': ((collateralAmountNum <= 0 && !useLeverageInMode) || inputBalance < inputAmountNum) || (isWrongCustomRecipient && isDepositOnlyCase) || !!market.noDeposit,
-        'borrow': (isAutoDBR && (dbrApproxData.isError || !dbrApproxData.minDbr?.gt(0))) || duration <= 0 || hasDustIssue || borrowLimitDisabledCondition || showNeedDbrMessage || market.leftToBorrow < 1 || !debtAmountNum || debtAmountNum > market.leftToBorrow || notEnoughToBorrowWithAutobuy || minDebtDisabledCondition || disabledDueToLeverage || showMinDebtMessage || isNotWhitelistedContract || !!market.isBorrowingSuspended,
+        'borrow': (isAutoDBR && (dbrApproxData.isError || !dbrApproxData.minDbr?.gt(0))) || duration <= 0 || hasDustIssue || borrowLimitDisabledCondition || showNeedDbrMessage || market.leftToBorrow < 1 || !debtAmountNum || debtAmountNum > market.leftToBorrow || notEnoughToBorrowWithAutobuy || minDebtDisabledCondition || disabledDueToLeverage || showMinDebtMessage || isNotWhitelistedContract || blockedAleBorrow || !!market.isBorrowingSuspended,
         'repay': (debtAmountNum <= 0 && !useLeverageInMode) || debtAmountNum > debt || showNotEnoughDolaToRepayMessage || (isAutoDBR && !parseFloat(dbrSellAmount)) || disabledDueToLeverage || showMinDebtMessage,
         'withdraw': ((collateralAmountNum <= 0 && !useLeverageInMode) || collateralAmountNum > deposits || borrowLimitDisabledCondition || dbrBalance < 0),
     }
@@ -569,6 +572,7 @@ export const F2CombinedForm = ({
                 }
                 {hasDustIssue && <DebtDustErrorMessage debt={debt} />}
                 {showMinDebtMessage && <MinDebtBorrowMessage debt={debt} minDebt={market.minDebt} />}
+                {blockedAleBorrow && isWhitelisted && <ErrorMessage description="To borrow directly, turn off DBR auto-buy, native ETH and leverage." />}
                 {showNeedDbrMessage && <NoDbrInWalletMessage />}
                 {isAutoDBR && dbrApproxData.isError && <ErrorMessage description="Could not quote this DBR purchase. Try a smaller amount or a shorter duration." />}
                 {showNotEnoughDolaToRepayMessage && <NotEnoughDolaToRepayMessage amount={debtAmountNum} />}
@@ -772,7 +776,7 @@ export const F2CombinedForm = ({
             p="0"
         >
             {
-                (debt > 0) && <FirmExtendMarketLoanButton dbrDurationInputs={dbrDurationInputs} duration={duration} handleExtendMarketLoan={handleExtendMarketLoan} debt={debt} totalDebt={totalDebt} deposits={deposits} market={market} dolaPriceUsd={dolaPrice} dbrBuySlippage={dbrBuySlippage} />
+                canBorrowWithAle && (debt > 0) && <FirmExtendMarketLoanButton dbrDurationInputs={dbrDurationInputs} duration={duration} handleExtendMarketLoan={handleExtendMarketLoan} debt={debt} totalDebt={totalDebt} deposits={deposits} market={market} dolaPriceUsd={dolaPrice} dbrBuySlippage={dbrBuySlippage} />
             }
             <VStack position="relative" w='full' px='2%' py="2" alignItems="center" justify="space-between" spacing="2">
                 <F2FormInfos
