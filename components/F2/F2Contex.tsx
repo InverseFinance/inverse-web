@@ -1,5 +1,6 @@
 import { useMediaQuery, FlexProps, useDisclosure } from '@chakra-ui/react'
 import { F2Market } from '@app/types'
+import { BigNumber } from 'ethers'
 import { JsonRpcSigner } from '@ethersproject/providers'
 import { f2CalcNewHealth, findMaxBorrow, getRiskColor } from '@app/util/f2'
 import { useAccountDBR, useAccountDBRMarket, useDBRNeeded, useDBRPrice } from '@app/hooks/useDBR'
@@ -35,6 +36,8 @@ export const F2MarketContext = React.createContext<{
     debtAmount: string,
     collateralAmountNum: number,
     debtAmountNum: number,
+    bnDebt: BigNumber,
+    dbrApproxData: ReturnType<typeof useDBRNeeded>,
     dbrPriceUsd: number,
     isSmallerThan728: boolean,
     isDeposit: boolean,
@@ -145,12 +148,12 @@ export const F2Context = ({
     // DOLA as input case: total amount is output from (initialDeposit+dolaToBorrow), other cases: total=collateral input + output from borrowing
     const totalCollateralAmountNum = isDolaAsInputCase ? finalColLpOutput : (!(useLeverageInMode && isBorrowOnlyMode) ? collateralAmountNum : 0) + (isDeposit && useLeverageInMode ? leverageCollateralAmountNum : 0);
     
-    const dbrApproxData = useDBRNeeded(debtAmount, duration);
+    const dbrApproxData = useDBRNeeded(isDeposit && isAutoDBR ? debtAmount : '', duration, undefined, dbrBuySlippage);
 
-    const dbrCover = totalDebtAmountNum > 0 ? isAutoDBR ? dbrApproxData.dbrNeededNum : debtAmountNum / (365 / duration) : 0;
-    const autoDbrSwapPrice = isAutoDBR && !dbrApproxData?.isLoading ? dbrApproxData?.dolaForDbrNum/dbrApproxData?.dbrNeededNum : dbrPriceInDola;    
+    const dbrCover = totalDebtAmountNum > 0 ? isAutoDBR ? (dbrApproxData.dbrNeededNum || 0) : debtAmountNum / (365 / duration) : 0;
+    const autoDbrSwapPrice = isAutoDBR && dbrApproxData.dbrNeededNum ? (dbrApproxData.dolaForDbrWithSlippageNum || 0) / dbrApproxData.dbrNeededNum : dbrPriceInDola;
     const dbrSwapPrice = isAutoDBR ? autoDbrSwapPrice || dbrPriceInDola : dbrPriceInDola;
-    const dbrCoverDebt = dbrCover * dbrSwapPrice;
+    const dbrCoverDebt = isAutoDBR ? dbrApproxData.dolaForDbrWithSlippageNum || 0 : dbrCover * dbrSwapPrice;
 
     const hasCollateralChange = (!customRecipient || !!customRecipient && MODES[mode] !== 'deposit') && (['deposit', 'd&b', 'withdraw', 'r&w'].includes(MODES[mode]) || useLeverageInMode);
     const hasDebtChange = ['borrow', 'd&b', 'repay', 'r&w'].includes(MODES[mode]) || useLeverageInMode;    

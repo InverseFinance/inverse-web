@@ -182,22 +182,22 @@ const ExtendMarketLoanContent = ({
     dolaPriceUsd: number
     dbrBuySlippage: number | string
 }) => {
-    const { dbrBalance, dbrExpiryDate } = useContext(F2MarketContext);
+    const { dbrBalance, dbrExpiryDate, bnDebt } = useContext(F2MarketContext);
     const [now, setNow] = useState(Date.now());
-    const dbrApproxData = useDBRNeeded(debt.toFixed(0), duration, undefined, dbrBuySlippage);
+    const dbrApproxData = useDBRNeeded(bnDebt ? formatUnits(bnDebt, 18) : '', duration, undefined, dbrBuySlippage);
     const {
         newPerc,
     } = f2CalcNewHealth(
         market,
         deposits,
-        debt + dbrApproxData.dolaForDbrNum,
+        debt + (dbrApproxData.dolaForDbrNum || 0),
         0,
         0,
     );
     const percAcceptableDistance = (market.collateralFactor >= 0.9 ? 0.1 : 1)
     const isOkDisabled = newPerc < percAcceptableDistance;
     const maxBorrowLimit = 100 - percAcceptableDistance;
-    const effectiveSwapPrice = dbrApproxData.dbrNeededNum ? dbrApproxData.dolaForDbrNum / dbrApproxData.dbrNeededNum * (dolaPriceUsd || 1) : 0;
+    const effectiveSwapPrice = dbrApproxData.dbrNeededNum ? (dbrApproxData.dolaForDbrNum || 0) / dbrApproxData.dbrNeededNum * (dolaPriceUsd || 1) : 0;
     const hasDebtInOtherMarkets = totalDebt > (debt + 1);
     const newExpiryTimestamp = now + (dbrBalance + (dbrApproxData?.dbrNeededNum || 0)) / (totalDebt + (dbrApproxData?.dolaForDbrNum || 0)) * 31536000000;
     return <ConfirmModal
@@ -216,7 +216,7 @@ const ExtendMarketLoanContent = ({
             w: '150px'
         }}
         modalProps={{ scrollBehavior: 'inside', minW: { base: '98vw', lg: '700px' } }}
-        okDisabled={dbrApproxData?.isLoading || isOkDisabled}
+        okDisabled={!!dbrApproxData.isError || !dbrApproxData.minDbr?.gt(0) || isOkDisabled}
     >
         <VStack p="6" alignItems="flex-start">
             {/* <InfoMessage
@@ -231,7 +231,7 @@ const ExtendMarketLoanContent = ({
                         Est. DBR to receive:
                     </Text>
                     <Text>
-                        {shortenNumber(dbrApproxData.dbrNeededNum, 2)} DBR
+                        {shortenNumber(dbrApproxData.dbrNeededNum || 0, 2)} DBR
                     </Text>
                 </HStack>
                 <HStack w='full' justify="space-between">
@@ -239,7 +239,7 @@ const ExtendMarketLoanContent = ({
                         Cost to add as debt:
                     </Text>
                     <Text>
-                        {shortenNumber(dbrApproxData.dolaForDbrNum, 2)} DOLA
+                        {shortenNumber(dbrApproxData.dolaForDbrNum || 0, 2)} DOLA
                     </Text>
                 </HStack>
                 <HStack w='full' justify="space-between" alignItems="center">
@@ -280,6 +280,9 @@ const ExtendMarketLoanContent = ({
             </SimpleGrid>
             {
                 hasDebtInOtherMarkets && <InfoMessage alertProps={{ w: 'full', fontSize: '14px' }} description={<Text><b>Note</b>: You also have debt in other markets, in that case we recommend to buy DBR on DEXes or buy using the <b style={{ display: 'inline-block', textDecoration: 'underline', cursor: 'pointer' }}><DbrBuyerTrigger><p>global calculator</p></DbrBuyerTrigger></b> instead of auto-buying on this market.</Text>} />
+            }
+            {
+                dbrApproxData.isError && <WarningMessage description="Could not quote this DBR purchase. Try a shorter duration." />
             }
             {
                 isOkDisabled && <WarningMessage alertProps={{ w: 'full', fontSize: '14px' }} description={`The borrow limit should be under ${maxBorrowLimit}%, please consider extending for a shorter duration.`} />

@@ -539,24 +539,20 @@ export const useDBRReplenishmentPrice = (): SWR & {
   }
 }
 
-export const useDBRNeeded = (borrowAmount: string, durationDays: number, iterations?: number, dbrBuySlippage?: number | string): SWR & {
-  dolaNeeded: number,
-  dbrNeeded: number,
-} => {
+export const useDBRNeeded = (borrowAmount: string, durationDays: number, iterations?: number, dbrBuySlippage?: number | string) => {
   const { provider } = useWeb3React();
 
-  const { data, error } = useSWR(`dbr-helper-approx-${borrowAmount}-${durationDays}-${iterations}-${dbrBuySlippage||''}`, async () => {
-    if (!borrowAmount) {
-      return undefined;
-    }
-    return await f2approxDbrAndDolaNeeded(provider?.getSigner(), parseUnits(borrowAmount), dbrBuySlippage || '0', durationDays, 'curve-v2', iterations);
+  const enabled = !!provider && Number(borrowAmount) > 0 && durationDays > 0;
+  const key = enabled ? `dbr-helper-approx-${borrowAmount}-${durationDays}-${iterations}-${dbrBuySlippage || ''}` : null;
+  const { data, error } = useSWR(key, async () => {
+    return f2approxDbrAndDolaNeeded(provider!.getSigner(), parseUnits(borrowAmount), dbrBuySlippage || '0', durationDays, 'curve-v2', iterations);
   }, {
-    refreshInterval: 100000,
+    refreshInterval: 30000,
   });
 
   return {
     ...data,
-    isLoading: !error && !data,
+    isLoading: enabled && !error && !data,
     isError: error,
   }
 }
