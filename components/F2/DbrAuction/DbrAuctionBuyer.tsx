@@ -9,7 +9,7 @@ import { getNetworkConfigConstants } from "@app/util/networks";
 import { parseEther } from "@ethersproject/units";
 import { Input } from "../../common/Input";
 import Container from "../../common/Container";
-import { useAccountDBR, useDBRMarkets, useDBRPrice, useTriCryptoSwap } from "@app/hooks/useDBR";
+import { useAccountDBR, useDBRMarkets, useDBRPrice, useDbrSwapQuote } from "@app/hooks/useDBR";
 import { NavButtons } from "@app/components/common/Button";
 import { useDOLAPriceLive } from "@app/hooks/usePrices";
 import { InfoMessage, WarningMessage } from "@app/components/common/Messages";
@@ -152,14 +152,15 @@ export const DbrAuctionBuyer = ({
     const tokenAmount = isExactSdola ? sDolaAmount : isExactDola ? dolaAmount : invAmount;
     const tokenBalance = isExactSdola ? sDolaBalance : isExactDola ? dolaBalance : invBalance;
 
-    const tokenAmountInCurveSwapInput = isExactSdola ? sDolaAmount ? (parseFloat(sDolaAmount) * (sDolaExRate||1)).toFixed(6) : '0' : isExactDola ? dolaAmount : invAmount;
-
-    const srcIndex = isExactInv ? 2 : 0;
-    const { price: dbrSwapPriceRef } = useTriCryptoSwap(parseFloat(defaultRefAmount), srcIndex, 1);
-    const { price: dbrSwapPrice, isLoading: isCurvePriceLoading } = useTriCryptoSwap(parseFloat(!tokenAmountInCurveSwapInput || tokenAmountInCurveSwapInput === '0' ? defaultRefAmount : tokenAmountInCurveSwapInput), srcIndex, 1);
-
-    const dbrSwapPriceInToken = dbrSwapPrice ? 1 / dbrSwapPrice / (isExactSdola && sDolaExRate ? sDolaExRate : 1) : 0;
-    const dbrSwapPriceRefInToken = dbrSwapPriceRef ? 1 / dbrSwapPriceRef / (isExactSdola && sDolaExRate ? sDolaExRate : 1) : 0;
+    const exRate = isExactSdola ? sDolaExRate : 1;
+    const side = isExactInv ? 'inv' : 'buy';
+    const amountIn = parseFloat(tokenAmount || defaultRefAmount) * exRate;
+    const { price: refRate } = useDbrSwapQuote(parseFloat(defaultRefAmount) * exRate, side);
+    const { price: swapRate, isLoading: isSwapPriceLoading } = useDbrSwapQuote(
+        isSellMode ? amountIn : parseFloat(dbrAmount || '0'), isSellMode ? side : 'exactOut'
+    );
+    const dbrSwapPriceInToken = swapRate && exRate ? (isSellMode ? 1 / swapRate : swapRate) / exRate : 0;
+    const dbrSwapPriceRefInToken = refRate && exRate ? 1 / refRate / exRate : 0;
 
     const jdolaAuctionPricingData = useDbrAuctionPricing({ auctionType: 'jdola', helperAddress: JDOLA_AUCTION_HELPER_ADDRESS, tokenAmount: sDolaAmount, dbrAmount, slippage, isExactToken: isSellMode, dbrSwapPriceRefInToken: dbrSwapPriceRefInToken });
     const classicAuctionPricingData = useDbrAuctionPricing({ auctionType: 'classic', helperAddress: DBR_AUCTION_HELPER_ADDRESS, tokenAmount: dolaAmount, dbrAmount, slippage, isExactToken: isSellMode, dbrSwapPriceRefInToken: dbrSwapPriceRefInToken });
@@ -178,7 +179,7 @@ export const DbrAuctionBuyer = ({
         estimatedDbrOut,
     } = selectedAuctionData;
 
-    const isLoading = isCurvePriceLoading || jdolaAuctionPricingData?.isLoading || classicAuctionPricingData?.isLoading || sdolaAuctionPricingData?.isLoading || sinvAuctionPricingData?.isLoading || (!selectedAuctionData);
+    const isLoading = jdolaAuctionPricingData?.isLoading || classicAuctionPricingData?.isLoading || sdolaAuctionPricingData?.isLoading || sinvAuctionPricingData?.isLoading || (!selectedAuctionData);
 
     const { priceUsd: dbrPrice } = useDBRPrice();
 
@@ -258,7 +259,7 @@ export const DbrAuctionBuyer = ({
             : { label: `Estimated amount to sell`, isLoading, value: estimatedTokenIn > 0 ? `${preciseCommify(estimatedTokenIn, 2)} ${sellTokenSymobl} (${shortenNumber(estimatedTokenIn * sellTokenPrice || 1, 2, true)})` : '-' }
         ),
         { label: `Price via selected auction`, color: auctionPriceColor, isLoading, value: dbrAuctionPriceInToken > 0 ? `~${shortenNumber(dbrAuctionPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrAuctionPriceInToken * sellTokenPrice, 4, true)})` : '-' },
-        { label: `Market price${isExactInv ? '' : ' via Curve'}`, isLoading, value: !isCurvePriceLoading && dbrSwapPriceInToken > 0 ? `~${shortenNumber(dbrSwapPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrSwapPriceInToken * sellTokenPrice, 4, true)})` : '-' },
+        { label: `Market price via Aero`, isLoading, value: !isSwapPriceLoading && dbrSwapPriceInToken > 0 ? `~${shortenNumber(dbrSwapPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrSwapPriceInToken * sellTokenPrice, 4, true)})` : '-' },
         { label: `Min. DBR (at ${slippage}% max slippage)`, isLoading, value: minDbrOutNum > 0 ? `${preciseCommify(minDbrOutNum, 2, false, true)} DBR (${shortenNumber(minDbrOutNum * dbrPrice, 2, true)})` : '-' }
     ]} />
 
@@ -269,8 +270,8 @@ export const DbrAuctionBuyer = ({
                 : { label: `Estimated amount to sell`, isLoading, value: estimatedTokenIn > 0 ? `${preciseCommify(estimatedTokenIn, 2)} ${sellTokenSymobl} (${shortenNumber(estimatedTokenIn * sellTokenPrice || 1, 2, true)})` : '-' }
             ),
             { label: `Price via selected auction`, color: auctionPriceColor, isLoading, value: dbrAuctionPriceInToken > 0 ? `~${shortenNumber(dbrAuctionPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrAuctionPriceInToken * sellTokenPrice, 4, true)})` : '-' },
-            { label: `Market price${isExactInv ? '' : ' via Curve'}`, isLoading, value: !isCurvePriceLoading && dbrSwapPriceInToken > 0 ? `~${shortenNumber(dbrSwapPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrSwapPriceInToken * sellTokenPrice, 4, true)})` : '-' },
-            estimatedTimeToReachMarketPrice <= 300 ? undefined : { label: `Est. time for the auction to reach the market price`, isLoading, value: estimatedTimeToReachMarketPrice > ONE_DAY_SECS ? `~${shortenNumber((estimatedTimeToReachMarketPrice / ONE_DAY_SECS), 2)} days` : `${timeSince(estimatedTimestampToReachMarketPrice)}` },
+            { label: `Market price via Aero`, isLoading, value: !isSwapPriceLoading && dbrSwapPriceInToken > 0 ? `~${shortenNumber(dbrSwapPriceInToken, 4)} ${sellTokenSymobl} (${shortenNumber(dbrSwapPriceInToken * sellTokenPrice, 4, true)})` : '-' },
+            !dbrSwapPriceInToken || estimatedTimeToReachMarketPrice <= 300 ? undefined : { label: `Est. time for the auction to reach the market price`, isLoading, value: estimatedTimeToReachMarketPrice > ONE_DAY_SECS ? `~${shortenNumber((estimatedTimeToReachMarketPrice / ONE_DAY_SECS), 2)} days` : `${timeSince(estimatedTimestampToReachMarketPrice)}` },
             arbitrageOpportunity <= 0 ? undefined : { label: `Arbitrage opportunity`, isLoading, value: `${preciseCommify(arbitrageOpportunity, 2, true)}` },
         ]} />
         <Divider />
@@ -308,7 +309,7 @@ export const DbrAuctionBuyer = ({
                         title="Warning"
                         description={
                             <VStack spacing="0" alignItems="flex-start">
-                                <Text>It is more costly at the moment to use this auction for this amount than to use Curve</Text>
+                                <Text>It is more costly at the moment to use this auction for this amount than to use Aero</Text>
                                 <Text>Are you sure you want to continue?</Text>
                             </VStack>
                         }

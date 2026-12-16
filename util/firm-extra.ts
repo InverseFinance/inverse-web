@@ -158,6 +158,7 @@ export const claimDbrAndSell = async (
     repayData: any,
 ) => {
     const contract = new Contract(F2_DBR_REWARDS_HELPER, DBR_REWARDS_HELPER_ABI, signer);
+    await contract.callStatic.claimAndSell(claimAndSellData, repayData);
     return callWithHigherGL(contract, 'claimAndSell', [claimAndSellData, repayData], 90000);
 }
 
@@ -172,12 +173,5 @@ export const claimDbrSellAndRepay = async (minDolaOut: BigNumber, market: string
     const contract = new Contract(F2_DBR_REWARDS_HELPER, DBR_REWARDS_HELPER_ABI, signer);
     const exchangeData = [destinationAddress, destinationAddress, destinationAddress, minDolaOut, '10000', '0', '0'];
     const repayData = [market, destinationAddress, '10000'];
-    return contract.claimAndSell(exchangeData, repayData);
-}
-
-export const claimDbrSellAndDepositInv = async (minInvOut: BigNumber, signer: JsonRpcSigner, destinationAddress: string) => {
-    const contract = new Contract(F2_DBR_REWARDS_HELPER, DBR_REWARDS_HELPER_ABI, signer);
-    const exchangeData = [destinationAddress, destinationAddress, destinationAddress, '0', '0', minInvOut, '10000'];
-    const repayData = [BURN_ADDRESS, BURN_ADDRESS, '0'];
     return contract.claimAndSell(exchangeData, repayData);
 }

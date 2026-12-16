@@ -375,37 +375,21 @@ export const useDBRPriceLive = (): { priceUsd: number | undefined, priceDola: nu
   return { priceUsd: data?.priceUsd, priceDola: data?.priceDola }
 }
 
-export const useDBRSwapPrice = (dolaWorthOfDbrAsk = '1000'): { price: number | undefined, isLoading: boolean } => {
-  const _ask = dolaWorthOfDbrAsk?.toString() === '0' ? '1000' : dolaWorthOfDbrAsk;
-  const { data, error } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'get_dy', 1, 0, parseUnits(_ask)],
-    ],
-    abi: ['function get_dy(uint i, uint j, uint dx) public view returns(uint)'],
-  });
-
-  const price = data && data[0] ? 1 / (getBnToNumber(data[0]) / parseFloat(_ask)) : undefined;
-
+export const useDbrSwapQuote = (amount: number, side: 'buy' | 'sell' | 'inv' | 'exactOut') => {
+  const size = amount > 0 && Number.isFinite(amount) ? getNumberToBn(amount) : zero;
+  const key = size.gt(0) ? `/api/dbr/quote?amount=${size}&side=${side}` : null;
+  const { data, error } = useSWR(key, fetcher, { refreshInterval: 30000 });
+  const result = data?.amount && !error && data.timestamp > Date.now() - 60000 ? getBnToNumber(BigNumber.from(data.amount)) : 0;
   return {
-    price,
-    isLoading: !data && !error,
+    amount: result,
+    price: result && amount ? result / amount : 0,
+    isLoading: !!key && !data && !error,
   }
 }
 
-export const useTriCryptoSwap = (amountToSell: number, srcIdx = 1, dstIdx = 0): { amountOut: number | null, price: number | null, isLoading: boolean, isError: boolean } => {
-  const { data, error } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'get_dy', srcIdx, dstIdx, parseUnits(amountToSell.toString(), 18)],
-    ],
-    abi: ['function get_dy(uint i, uint j, uint dx) public view returns(uint)'],
-  });
-
-  return {
-    amountOut: data ? getBnToNumber(data[0]) : null,
-    price: data ? getBnToNumber(data[0]) / amountToSell : null,
-    isLoading: !error && !data,
-    isError: !!error,
-  }
+export const useDBRSwapPrice = (dolaWorthOfDbrAsk = '1000') => {
+  const { price, isLoading } = useDbrSwapQuote(Number(dolaWorthOfDbrAsk) || 1000, 'sell');
+  return { price: price ? 1 / price : undefined, isLoading }
 }
 
 export const useDBRPrice = (): { priceUsd: number, priceDola: number | undefined, dolaUsd: number } => {
