@@ -81,6 +81,7 @@ export const F2CombinedForm = ({
         dbrPriceInDola,
         signer,
         dbrCoverDebt,
+        dbrApproxData,
         dbrBalance,
         bnDbrBalance,
         mode,
@@ -184,7 +185,7 @@ export const F2CombinedForm = ({
             return f2ExtendMarketLoan(
                 signer,
                 market.address,
-                debt,
+                bnDebt,
                 dbrBuySlippage,
                 duration,
             );
@@ -390,7 +391,7 @@ export const F2CombinedForm = ({
 
     const btnLabel = isDeposit ? `Deposit & Borrow` : 'Withdraw';
     const btnMaxlabel = `${btnLabel} Max`;
-    const notEnoughToBorrowWithAutobuy = isBorrowCase && market.leftToBorrow > 1 && deltaDebt > 0 && market.leftToBorrow < (isAutoDBR ? deltaDebt + (dbrCoverDebt * (1 + parseFloat(dbrBuySlippage || 0) / 100)) : deltaDebt);
+    const notEnoughToBorrowWithAutobuy = isBorrowCase && market.leftToBorrow > 1 && deltaDebt > 0 && market.leftToBorrow < (isAutoDBR ? deltaDebt + dbrCoverDebt : deltaDebt);
     const minDebtDisabledCondition = FEATURE_FLAGS.firmMinDebt && newTotalDebtInMarket > 0 && newTotalDebtInMarket < market.minDebt;
     const isDeleverageCase = useLeverageInMode && !isDeposit;
     const canShowLeverage = FEATURE_FLAGS.firmLeverage && !market.isLeverageComingSoon && (market.hasAleFeat || !account) && !isUseNativeCoin && ((['Repay & Withdraw', 'Repay'].includes(mode) && debt > 1) || ['Deposit & Borrow', 'Borrow'].includes(mode));
@@ -410,7 +411,7 @@ export const F2CombinedForm = ({
 
     const disabledConditions = {
         'deposit': ((collateralAmountNum <= 0 && !useLeverageInMode) || inputBalance < inputAmountNum) || (isWrongCustomRecipient && isDepositOnlyCase) || !!market.noDeposit,
-        'borrow': duration <= 0 || hasDustIssue || borrowLimitDisabledCondition || showNeedDbrMessage || market.leftToBorrow < 1 || !debtAmountNum || debtAmountNum > market.leftToBorrow || notEnoughToBorrowWithAutobuy || minDebtDisabledCondition || disabledDueToLeverage || showMinDebtMessage || isNotWhitelistedContract || !!market.isBorrowingSuspended,
+        'borrow': (isAutoDBR && (dbrApproxData.isError || !dbrApproxData.minDbr?.gt(0))) || duration <= 0 || hasDustIssue || borrowLimitDisabledCondition || showNeedDbrMessage || market.leftToBorrow < 1 || !debtAmountNum || debtAmountNum > market.leftToBorrow || notEnoughToBorrowWithAutobuy || minDebtDisabledCondition || disabledDueToLeverage || showMinDebtMessage || isNotWhitelistedContract || !!market.isBorrowingSuspended,
         'repay': (debtAmountNum <= 0 && !useLeverageInMode) || debtAmountNum > debt || showNotEnoughDolaToRepayMessage || (isAutoDBR && !parseFloat(dbrSellAmount)) || disabledDueToLeverage || showMinDebtMessage,
         'withdraw': ((collateralAmountNum <= 0 && !useLeverageInMode) || collateralAmountNum > deposits || borrowLimitDisabledCondition || dbrBalance < 0),
     }
@@ -569,6 +570,7 @@ export const F2CombinedForm = ({
                 {hasDustIssue && <DebtDustErrorMessage debt={debt} />}
                 {showMinDebtMessage && <MinDebtBorrowMessage debt={debt} minDebt={market.minDebt} />}
                 {showNeedDbrMessage && <NoDbrInWalletMessage />}
+                {isAutoDBR && dbrApproxData.isError && <ErrorMessage description="Could not quote this DBR purchase. Try a smaller amount or a shorter duration." />}
                 {showNotEnoughDolaToRepayMessage && <NotEnoughDolaToRepayMessage amount={debtAmountNum} />}
                 <Stack direction={{ base: 'column', xl: 'row' }} pt="2" justify="space-between" alignItems="space-between" w='full'>
                     {
