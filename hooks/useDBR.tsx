@@ -12,7 +12,6 @@ import { BURN_ADDRESS, ONE_DAY_MS, ONE_DAY_SECS, VNET_SIMS_ENABLED } from "@app/
 import { parseUnits } from "@ethersproject/units";
 import useSWR from "swr";
 import { useWeb3React } from "@web3-react/core";
-import { useDOLAPriceLive } from "./usePrices";
 import { timestampToUTC, utcDateStringToTimestamp } from "@app/util/misc";
 import { useState } from "react";
 // import { useUserPtApy } from "@app/util/pendle";
@@ -372,20 +371,8 @@ export const useDBRBalancePrice = (): { price: number | undefined } => {
 }
 
 export const useDBRPriceLive = (): { priceUsd: number | undefined, priceDola: number | undefined } => {
-  const { price: dolaPrice } = useDOLAPriceLive();
-  const { data } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'price_oracle', '0'],
-    ],
-    abi: [
-      'function price_oracle(uint) public view returns(uint)',
-    ],
-  });
-
-  return {
-    priceUsd: data && data[0] && !!dolaPrice ? getBnToNumber(data[0]) * dolaPrice : undefined,
-    priceDola: data && data[0] ? getBnToNumber(data[0]) : undefined,
-  }
+  const { data } = useCustomSWR('/api/dbr', fetcher);
+  return { priceUsd: data?.priceUsd, priceDola: data?.priceDola }
 }
 
 export const useDBRSwapPrice = (dolaWorthOfDbrAsk = '1000'): { price: number | undefined, isLoading: boolean } => {
@@ -422,11 +409,7 @@ export const useTriCryptoSwap = (amountToSell: number, srcIdx = 1, dstIdx = 0): 
 }
 
 export const useDBRPrice = (): { priceUsd: number, priceDola: number | undefined, dolaUsd: number } => {
-  const { data: apiData } = useCustomSWR(`/api/dbr`, fetcher);
-  const { priceUsd: livePriceUsd, priceDola: livePriceDola } = useDBRPriceLive();
-
-  const priceUsd = livePriceUsd ?? (apiData?.priceUsd || 0);
-  const priceDola = livePriceDola ?? (apiData?.priceDola || 0);
+  const { priceUsd = 0, priceDola = 0 } = useDBRPriceLive();
 
   return {
     priceUsd,
@@ -471,9 +454,9 @@ export const useDBR = (): {
   const maxYearlyRewardRate = maxRewardRate * ONE_DAY_SECS * 365;
 
   return {
-    timestamp: livePrice && extraData ? +(new Date()) : apiData?.timestamp,
-    priceUsd: livePrice ?? (apiData?.priceUsd || 0.04),
-    priceDola: priceDola ?? (apiData?.priceDola || 0.04),
+    timestamp: apiData?.timestamp,
+    priceUsd: livePrice ?? (apiData?.priceUsd || 0),
+    priceDola: priceDola ?? (apiData?.priceDola || 0),
     totalSupply: extraData ? getBnToNumber(extraData[0]) : (apiData?.totalSupply || 0),
     totalDueTokensAccrued: extraData ? getBnToNumber(extraData[1]) : (apiData?.totalDueTokensAccrued || 0),
     operator: extraData ? extraData[2] : apiData?.operator || '0x926dF14a23BE491164dCF93f4c468A50ef659D5B',

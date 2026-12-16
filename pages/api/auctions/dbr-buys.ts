@@ -7,7 +7,7 @@ import { formatDailyAuctionAggreg, getDbrAuctionContract, getGroupedByDayAuction
 import { NetworkIds } from '@app/types';
 import { getSdolaContract } from '@app/util/dola-staking';
 import { ascendingEventsSorter, estimateBlockTimestamp } from '@app/util/misc';
-import { getHistoricDbrPriceOnCurve } from '@app/util/f2';
+import { getHistoricDbrPrice } from '@app/util/f2';
 import { getSInvContract } from '@app/util/sINV';
 import { INV_BUY_BACK_AUCTION_HELPER, JDOLA_AUCTION_HELPER_ADDRESS, SINV_ADDRESS, SINV_ADDRESS_V1, SINV_HELPER_ADDRESS, SINV_HELPER_ADDRESS_V1 } from '@app/config/constants';
 import { Contract } from 'ethers';
@@ -114,7 +114,7 @@ export default async function handler(req, res) {
         // take market price one block before
         const newMarketPrices = await Promise.all(
             marketPriceBlocks.map(block => {
-                return getHistoricDbrPriceOnCurve(provider, block)
+                return getHistoricDbrPrice(provider, block)
             })
         );
 

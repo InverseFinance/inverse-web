@@ -5,7 +5,7 @@ import { fillMissingDailyDatesWithMostRecentData, getTimestampFromUTCDate, times
 import { DBR_EXTRA_CACHE_KEY } from './dbr';
 
 export default async function handler(req, res) {
-  const cacheKey = 'dbr-histo-prices-utc';
+  const cacheKey = 'dbr-histo-prices-utc-v2';
   try {
     const cacheDuration = ONE_DAY_SECS/2;
     res.setHeader('Cache-Control', `public, max-age=${cacheDuration}`);    

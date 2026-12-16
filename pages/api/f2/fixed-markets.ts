@@ -7,29 +7,29 @@ import { getBnToNumber, getFirmMarketsApys } from '@app/util/markets'
 import { CHAIN_ID, ONE_DAY_MS, VNET_SIMS_ENABLED } from '@app/config/constants';
 import { isAppSimVnet } from '@app/util/sims';
 import { getGroupedMulticallOutputs } from '@app/util/multicall';
-import { formatDistributorData, formatMarketData, inverseViewerRaw } from '@app/util/viewer';
-import { BaseProvider, JsonRpcProvider, Web3Provider } from '@ethersproject/providers';
+import { formatMarketData, inverseViewerRaw } from '@app/util/viewer';
+import { BaseProvider, JsonRpcProvider } from '@ethersproject/providers';
 import { marketsDisplaysCacheKey } from './markets-display';
 import { calculateMaxLeverage, estimateBlockTimestamp } from '@app/util/misc';
 import { Contract } from 'ethers';
-import { ERC20_ABI } from '@app/config/abis';
-import { calculateNetApy, getDbrPriceOnCurve, getDolaUsdPriceOnCurve } from '@app/util/f2';
+import { DBR_DISTRIBUTOR_ABI, ERC20_ABI } from '@app/config/abis';
+import { calculateNetApy, getDbrPrice, getDolaUsdPriceOnCurve, getInvPriceUsd } from '@app/util/f2';
 import { getMerklFirmOpportunities, getMerklMarketIncentives } from '@app/util/merkl';
 import { F2Market } from '@app/types';
 
-const { F2_MARKETS, F2_ALE } = getNetworkConfigConstants();
+const { F2_MARKETS, F2_ALE, DBR_DISTRIBUTOR } = getNetworkConfigConstants();
 
-export const F2_MARKETS_CACHE_KEY = `f2markets-v1.8.97`;
+export const F2_MARKETS_CACHE_KEY = `f2markets-v1.8.98`;
 
 // same source as /api/dbr, null if unavailable so that the markets data does not depend on it
-const getDbrPriceUsd = async (provider: BaseProvider) => {
+const getDbrPrices = async (provider: BaseProvider) => {
   try {
     const [{ priceInDola }, { price: dolaPriceUsd }] = await Promise.all([
-      getDbrPriceOnCurve(provider as Web3Provider),
-      getDolaUsdPriceOnCurve(provider as Web3Provider),
+      getDbrPrice(provider),
+      getDolaUsdPriceOnCurve(provider),
     ]);
     const priceUsd = priceInDola * dolaPriceUsd;
-    return priceUsd > 0 ? priceUsd : null;
+    return priceInDola > 0 ? { priceInDola, priceUsd } : null;
   } catch (e) {
     console.error(e);
     return null;
@@ -101,35 +101,43 @@ export default async function handler(req, res) {
     const [
       marketData,
       invAprData,
-      dbrDistributorData,
+      invStakedData,
+      rewardRateData,
       aleAllowancesChecks,
     ] = await getGroupedMulticallOutputs([
       { contract: ifvr.firmContract, functionName: 'getMarketListData', params: [F2_MARKETS.map(m => m.hasNowInvalidFeed ? '0x0000000000000000000000000000000000000000' : m.address)] },
       { contract: ifvr.tokensContract, functionName: 'getInvApr', params: [] },
-      { contract: ifvr.tokensContract, functionName: 'getDbrDistributorInfo', params: [] },
+      // getDbrDistributorInfo also quotes DBR against INV on the old Curve pool
+      { contract: new Contract(ifvr.tokensContract.address, ['function getInvStakedViaDistributor() view returns(uint)'], provider), functionName: 'getInvStakedViaDistributor', params: [] },
+      { contract: new Contract(DBR_DISTRIBUTOR, DBR_DISTRIBUTOR_ABI, provider), functionName: 'rewardRate', params: [] },
       F2_MARKETS.map(m => {
         return { contract: new Contract(m.collateral, ERC20_ABI, provider), functionName: 'allowance', params: [F2_ALE, m.address] }
       })
     ], 1, undefined, provider);
 
-    const [formattedMarketData, invApr, formattedDistrubutorData] = [
+    const [formattedMarketData, invApr] = [
       marketData.map(formatMarketData),
       getBnToNumber(invAprData),
-      formatDistributorData(dbrDistributorData),
     ];
 
-    const [externalApys, marketsDisplay, currentBlock, dbrPriceUsd, merklOpportunities] = await Promise.all([
+    const [externalApys, marketsDisplay, currentBlock, dbrPrices, invPriceUsd, merklOpportunities] = await Promise.all([
       getFirmMarketsApys(provider, invApr, cachedData),
       getCacheFromRedis(marketsDisplaysCacheKey, false),
       provider.getBlockNumber(),
-      getDbrPriceUsd(provider),
+      getDbrPrices(provider),
+      getInvPriceUsd(provider).catch(() => null),
       getMerklFirmOpportunities(),
     ])
     const { cvxCrvData, cvxFxsData } = externalApys;
 
-    const dbrApr = formattedDistrubutorData.dbrApr;
+    const invStaked = getBnToNumber(invStakedData);
+    const rewardRate = getBnToNumber(rewardRateData);
+    const yearlyRewardRate = rewardRate * 365 * 86400;
+    const dbrInvExRate = dbrPrices?.priceUsd && invPriceUsd ? dbrPrices.priceUsd / invPriceUsd : 0;
+    const dbrApr = invStaked ? yearlyRewardRate * dbrInvExRate / invStaked * 100 : 0;
+    const dbrPriceInDola = dbrPrices?.priceInDola;
     // fixed borrow rate of all markets in %: borrowing 1 DOLA for 1 year costs 1 DBR
-    const fixedBorrowApy = dbrPriceUsd ? dbrPriceUsd * 100 : null;
+    const fixedBorrowApy = dbrPriceInDola ? dbrPriceInDola * 100 : null;
 
     const { suspendAllDeposits, suspendAllLeverage, suspendAllBorrows } = (marketsDisplay || {});
 
@@ -191,17 +199,17 @@ export default async function handler(req, res) {
         // theoretical max leverage: borrow limit at 100% and DOLA at $1
         maxLeverage,
         // yield at max leverage net of the fixed borrow cost, plus the Merkl rewards on the deposits and the debt
-        maxNetApy: maxLeverage !== null && dbrPriceUsd ?
-          calculateNetApy(supplyApy + merklApy + extraApy, collateralFactor, dbrPriceUsd) + merklBorrowApr * (maxLeverage - 1)
+        maxNetApy: maxLeverage !== null && dbrPriceInDola ?
+          calculateNetApy(supplyApy + merklApy + extraApy, collateralFactor, dbrPriceInDola) + merklBorrowApr * (maxLeverage - 1)
           : null,
         supplyApyLow: isCvxCrv ? Math.min(cvxCrvData?.group1 || 0, cvxCrvData?.group2 || 0) : 0,
         cvxCrvData: isCvxCrv ? cvxCrvData : undefined,
         cvxFxsData: isCvxFxs ? cvxFxsData : undefined,
-        invStakedViaDistributor: m.isInv ? formattedDistrubutorData.invStaked : undefined,
+        invStakedViaDistributor: m.isInv ? invStaked : undefined,
         dbrApr: m.isInv ? dbrApr : undefined,
-        dbrRewardRate: m.isInv ? formattedDistrubutorData.rewardRate : undefined,
-        dbrYearlyRewardRate: m.isInv ? formattedDistrubutorData.yearlyRewardRate : undefined,
-        dbrInvExRate: m.isInv ? formattedDistrubutorData.dbrInvExRate : undefined,
+        dbrRewardRate: m.isInv ? rewardRate : undefined,
+        dbrYearlyRewardRate: m.isInv ? yearlyRewardRate : undefined,
+        dbrInvExRate: m.isInv ? dbrInvExRate : undefined,
         noDeposit: suspendAllDeposits || marketCustomDisplay?.noDeposit || m.noDeposit,
         isPhasingOut: marketCustomDisplay?.isPhasingOut || m.isPhasingOut,
         isLeverageSuspended: isLeverageSuspended,

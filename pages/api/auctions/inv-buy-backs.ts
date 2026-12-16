@@ -7,7 +7,7 @@ import { INV_BUY_BACK_AUCTION } from '@app/config/constants';
 import { INV_BUY_BACK_AUCTION_ABI } from '@app/config/abis';
 import { getMulticallOutput } from '@app/util/multicall';
 import { estimateBlockTimestamp } from '@app/util/misc';
-import { getHistoricDbrPriceOnCurve } from '@app/util/f2';
+import { getHistoricDbrPrice } from '@app/util/f2';
 
 const INV_BUY_BACK_CACHE_KEY = 'inv-buy-back-auction-v1.0.3';
 
@@ -93,7 +93,7 @@ export default async function handler(req, res) {
     // take market price one block before
     const newMarketPrices = await Promise.all(
         marketPriceBlocks.map(block => {
-            return getHistoricDbrPriceOnCurve(paidProvider, block)
+            return getHistoricDbrPrice(paidProvider, block)
         })
     );
 

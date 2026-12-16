@@ -13,7 +13,7 @@ import { dbrCircSupplyCacheKey } from "../dbr/circulating-supply";
 import { NetworkIds } from "@app/types";
 import { getBnToNumber } from "@app/util/markets";
 import { getNetworkConfigConstants } from "@app/util/networks";
-import { getDbrPriceOnCurve } from "@app/util/f2";
+import { getDbrPrice } from "@app/util/f2";
 import { dbrReplenishmentsEvolutionCacheKey } from "../f2/dbr-replenishments-evolution";
 import { getJrdolaContract } from "@app/util/junior";
 
@@ -63,7 +63,7 @@ export default async (req, res) => {
             dbrContract.balanceOf('0xC7DE47b9Ca2Fc753D6a2F167D8b3e19c6D18b19a'),
             dbrContract.balanceOf('0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d'),
             dbrContract.balanceOf('0x000000000004444c5dc75cB358380D2e3dE08A90'),
-            getDbrPriceOnCurve(provider),
+            getDbrPrice(provider),
             fetch("https://api.v3.aave.com/graphql", {
                 "headers": {
                     "accept": "application/graphql-response+json, application/graphql+json, application/json, text/event-stream, multipart/mixed",

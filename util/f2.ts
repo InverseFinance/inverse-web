@@ -1,8 +1,8 @@
 import { F2_HELPER_ABI, F2_MARKET_ABI, F2_ESCROW_ABI } from "@app/config/abis";
-import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
+import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, INV_FEED, AERO_DBR_POOL, ALE_V5, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
 import { F2Market } from "@app/types";
 import { BlockTag, JsonRpcSigner, Web3Provider } from "@ethersproject/providers";
-import { BigNumber, Contract } from "ethers";
+import { BigNumber, Contract, providers } from "ethers";
 
 import { getNetworkConfigConstants } from "./networks";
 import { splitSignature } from "ethers/lib/utils";
@@ -430,18 +430,64 @@ export const getDBRRiskColor = (timestamp: number, comparedTo: number) => {
     return getRiskColor((timestamp - comparedTo) / (365 * ONE_DAY_MS) * 300);
 }
 
-export const getDbrPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider) => {
+// Follow ALE at the requested block so historical prices survive the pool switch
+const isAeroDbrPool = async (provider: providers.Provider, blockTag: number) => {
+    if (blockTag < 26642905) return false; // before the migration
+    const ale = new Contract(ALE_V5, ['function curvePool() view returns(address)'], provider);
+    const pool = await ale.curvePool({ blockTag });
+    if (pool.toLowerCase() === '0x66da369fc5dbba0774da70546bd20f2b242cd34d') return false;
+    const adapter = new Contract(pool, ['function POOL() view returns(address)'], provider);
+    if (await adapter.POOL({ blockTag }) !== AERO_DBR_POOL) throw new Error('Unknown DBR pool');
+    return true;
+}
+
+const getAeroDbrPrice = async (provider: providers.Provider, blockTag: number) => {
+    const pool = new Contract(AERO_DBR_POOL, [
+        'function observe(uint32[]) view returns(int56[],uint160[])',
+        'function liquidity() view returns(uint128)',
+    ], provider);
+    const period = 30 * 60;
+    const [[ticks], liquidity] = await Promise.all([
+        pool.observe([period, 0], { blockTag }),
+        pool.liquidity({ blockTag }),
+    ]);
+    if (liquidity.isZero()) throw new Error('No active DBR liquidity');
+    // DOLA is token0, both tokens have 18 decimals
+    const tick = Math.floor(ticks[1].sub(ticks[0]).toNumber() / period);
+    const priceInDola = Math.pow(1.0001, -tick);
+    return { priceInDola, priceInDolaBn: getNumberToBn(priceInDola) };
+}
+
+export const getInvPriceUsd = async (provider: providers.Provider, blockTag: BlockTag = 'latest') => {
+    const feed = new Contract(INV_FEED, ['function latestAnswer() view returns(int256)'], provider);
+    const price = getBnToNumber(await feed.latestAnswer({ blockTag }));
+    if (!(price > 0)) throw new Error('Invalid INV price');
+    return price;
+}
+
+export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: number) => {
+    const blockTag = block ?? await SignerOrProvider.getBlockNumber();
+    if (await isAeroDbrPool(SignerOrProvider, blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         ['function price_oracle(uint) public view returns(uint)'],
         SignerOrProvider,
     );
-    const priceInDolaBn = await crvPool.price_oracle('0');
+    const priceInDolaBn = await crvPool.price_oracle('0', { blockTag });
     const priceInDola = getBnToNumber(priceInDolaBn);
     return { priceInDolaBn: priceInDolaBn, priceInDola: priceInDola };
 }
 
-export const getHistoricDbrPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider, block: number) => {
+export const getHistoricDbrPrice = async (SignerOrProvider: providers.Provider, block: number) => {
+    if (await isAeroDbrPool(SignerOrProvider, block)) {
+        const [price, dolaUsd, invUsd] = await Promise.all([
+            getAeroDbrPrice(SignerOrProvider, block),
+            getDolaUsdPriceOnCurve(SignerOrProvider, block),
+            getInvPriceUsd(SignerOrProvider, block),
+        ]);
+        if (!dolaUsd.price) throw new Error('Invalid DOLA price');
+        return { ...price, priceInInv: price.priceInDola * dolaUsd.price / invUsd, block };
+    }
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         [
@@ -476,7 +522,7 @@ export const getChainlinkDolaUsdPrice = async (SignerOrProvider: JsonRpcSigner |
     }
 }
 
-export const getDolaUsdPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider, block?: BlockTag) => {
+export const getDolaUsdPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | providers.Provider, block?: BlockTag) => {
     try {
         const dolaFeedContract = new Contract(DOLA_FEED, ['function latestAnswer() public view returns(int256)'], SignerOrProvider);
         const crvPool = new Contract(
