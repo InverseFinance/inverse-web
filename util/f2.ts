@@ -1,8 +1,8 @@
 import { F2_HELPER_ABI, F2_MARKET_ABI, F2_ESCROW_ABI } from "@app/config/abis";
-import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
+import { BURN_ADDRESS, CHAIN_ID, DEFAULT_FIRM_HELPER_TYPE, DOLA_ETH_CHAINLINK_FEED, DOLA_FEED, INV_FEED, AERO_DBR_POOL, ALE_V6, ONE_DAY_MS, ONE_DAY_SECS } from "@app/config/constants";
 import { F2Market } from "@app/types";
 import { BlockTag, JsonRpcSigner, Web3Provider } from "@ethersproject/providers";
-import { BigNumber, Contract } from "ethers";
+import { BigNumber, Contract, providers } from "ethers";
 
 import { getNetworkConfigConstants } from "./networks";
 import { splitSignature } from "ethers/lib/utils";
@@ -36,6 +36,9 @@ export const getFirmSignature = (
         try {
             if (!signer) { resolve(null) }
             const from = await signer.getAddress();
+            if (ALE_V6 && type === 'BorrowOnBehalf' && await signer.provider.getCode(from) !== '0x') {
+                throw new Error('Borrowing through ALE requires a wallet without delegated code');
+            }
             const marketContract = new Contract(market, F2_MARKET_ABI, signer);
 
             const domain = { name: 'DBR MARKET', version: '1', chainId: CHAIN_ID, verifyingContract: market }
@@ -126,18 +129,24 @@ export const f2sellAndWithdrawHelper = async (
     return new Promise((res, rej) => rej("Signature failed or canceled"));
 }
 
+type DbrApprox = {
+    minDbr: BigNumber, maxDola: BigNumber, dolaForDbrWithSlippage: BigNumber, dolaForDbr: BigNumber, totalDolaNeeded: BigNumber, dbrNeeded: BigNumber,
+    minDbrNum: number, maxDolaNum: number, dolaForDbrWithSlippageNum: number, dolaForDbrNum: number, totalDolaNeededNum: number, dbrNeededNum: number,
+}
+
 export const getHelperDolaAndDbrParams = (
     helperType: 'curve-v2' | 'balancer',
     durationDays: number,
-    approx: { maxDola: number, minDrb: number, maxDolaBn: BigNumber, minDbrBn: BigNumber, dolaForDbrBn: BigNumber, dolaForDbrWithSlippageBn: BigNumber },
+    approx: DbrApprox,
 ) => {
-    const durationSecs = durationDays * ONE_DAY_SECS;
-    if (helperType === 'curve-v2') {
-        return { dolaParam: approx.dolaForDbrWithSlippage, dbrParam: approx.minDbr };
+    const durationSecs = Math.ceil(durationDays * ONE_DAY_SECS);
+    // ALE takes exact DOLA in and minimum DBR out
+    if (ALE_V6 || helperType === 'curve-v2') {
+        return { dolaParam: approx.dolaForDbrWithSlippage.toString(), dbrParam: approx.minDbr.toString() };
     } else if (helperType === 'balancer') {
-        return { dolaParam: approx.maxDola, dbrParam: durationSecs.toString() };
+        return { dolaParam: approx.maxDola.toString(), dbrParam: durationSecs.toString() };
     }
-    return { dolaParam: '0', dbrParam: '0' };
+    throw new Error('Unknown DBR helper');
 }
 
 export const f2approxDbrAndDolaNeeded = async (
@@ -147,12 +156,33 @@ export const f2approxDbrAndDolaNeeded = async (
     durationDays: number,
     helperType: 'curve-v2' | 'balancer' = DEFAULT_FIRM_HELPER_TYPE,
     iterations?: number,
-): {
-    minDbr: BigNumber, maxDola: BigNumber, dolaForDbrWithSlippage: BigNumber, dolaForDbr: BigNumber, totalDolaNeeded: BigNumber, dbrNeeded: BigNumber,
-    minDbrNum: number, maxDolaNum: number, dolaForDbrWithSlippageNum: number, dolaForDbrNum: number, totalDolaNeededNum: number, dbrNeededNum: number,
-} => {
+): Promise<DbrApprox> => {
     const helperContract = new Contract(F2_HELPER, F2_HELPER_ABI, signer);
-    const durationSecs = durationDays * ONE_DAY_SECS;
+    const durationSecs = Math.ceil(durationDays * ONE_DAY_SECS);
+    const slippageBps = Math.round(Number(dbrBuySlippage) * 100);
+    if (!durationSecs || dolaAmount.isZero()) {
+        const zero = BigNumber.from(0);
+        return formatDbrApprox(dolaAmount, zero, zero, zero, zero);
+    }
+
+    if (ALE_V6) {
+        const [executor, response] = await Promise.all([
+            helperContract.dbrSwap(),
+            fetch(`/api/dbr/quote?amount=${dolaAmount}&durationSecs=${durationSecs}&slippageBps=${slippageBps}`),
+        ]);
+        if (executor === BURN_ADDRESS || executor.toLowerCase() !== ALE_V6.executor.toLowerCase()) throw new Error('Unknown DBR swap executor');
+        if (!response.ok) throw new Error('Could not quote the DBR purchase');
+        const quote = await response.json();
+        const cost = BigNumber.from(quote.dolaIn);
+        const out = BigNumber.from(quote.dbrOut);
+        const min = out.mul(10000 - slippageBps).div(10000);
+        if (quote.pool !== AERO_DBR_POOL || !(quote.timestamp > Date.now() - 60000) || cost.lte(0) ||
+            !min.eq(quote.minDbr) || min.mul(365 * ONE_DAY_SECS).lt(dolaAmount.add(cost).mul(durationSecs))) {
+            throw new Error('Invalid DBR quote');
+        }
+        // Aero already includes slippage and the extra debt in the quote
+        return formatDbrApprox(dolaAmount, cost, cost, out, min);
+    }
 
     const _iterations = iterations || (helperType === 'balancer' ? 8 : 20);
 
@@ -161,39 +191,36 @@ export const f2approxDbrAndDolaNeeded = async (
         // Curve: after 18 is precise enough
         .approximateDolaAndDbrNeeded(dolaAmount, durationSecs, _iterations);
 
-    let dolaForDbr, totalDolaNeeded = BigNumber.from(0);
-
-    if (helperType === 'balancer') {
-        totalDolaNeeded = approx[0];
-        dolaForDbr = totalDolaNeeded.sub(dolaAmount)//getBnToNumber(totalDolaNeeded) - debtAmountNum;
-    } else if (helperType === 'curve-v2') {
-        dolaForDbr = approx[0];
-        totalDolaNeeded = dolaForDbr.add(dolaAmount);
-    }
+    const dolaForDbr = helperType === 'balancer' ? approx[0].sub(dolaAmount) : approx[0];
     const dbrNeeded = approx[1];
 
-    const dbrCostSlippage = 10000 + parseFloat(dbrBuySlippage) * 100;
-    const dbrAmountSlippage = 10000 - parseFloat(dbrBuySlippage) * 100;
+    const dbrCostSlippage = 10000 + slippageBps;
+    const dbrAmountSlippage = 10000 - slippageBps;
     const dolaForDbrWithSlippage = dolaForDbr.mul(dbrCostSlippage).div(10000);
-    const maxDola = dolaForDbrWithSlippage.add(dolaAmount);
     const minDbr = dbrNeeded.mul(dbrAmountSlippage).div(10000);
+    return formatDbrApprox(dolaAmount, dolaForDbr, dolaForDbrWithSlippage, dbrNeeded, minDbr);
+}
+
+const formatDbrApprox = (dolaAmount: BigNumber, dolaForDbr: BigNumber, dolaForDbrWithSlippage: BigNumber, dbrNeeded: BigNumber, minDbr: BigNumber): DbrApprox => {
+    const maxDola = dolaForDbrWithSlippage.add(dolaAmount);
+    const totalDolaNeeded = dolaForDbr.add(dolaAmount);
     const bns = { minDbr, maxDola, dolaForDbrWithSlippage, dolaForDbr, totalDolaNeeded, dbrNeeded };
     const nums = Object.entries(bns).reduce(
         (prev, [k, v]) => {
             return { ...prev, [`${k}Num`]: getBnToNumber(v) };
         }, {});
-    return { ...bns, ...nums };
+    return { ...bns, ...nums } as DbrApprox;
 }
 
 export const f2ExtendMarketLoan = async (
     signer: JsonRpcSigner,
     market: string,
-    marketUserDebt: number,
+    marketUserDebt: BigNumber,
     dbrBuySlippage: string | number,
     durationDays: number,
-    dbrHelperType = DEFAULT_FIRM_HELPER_TYPE,
+    dbrHelperType: 'curve-v2' | 'balancer' = DEFAULT_FIRM_HELPER_TYPE,
 ) => {
-    const approx = await f2approxDbrAndDolaNeeded(signer, getNumberToBn(marketUserDebt), dbrBuySlippage, durationDays, dbrHelperType);
+    const approx = await f2approxDbrAndDolaNeeded(signer, marketUserDebt, dbrBuySlippage, durationDays, dbrHelperType);
     const signatureResult = await getFirmSignature(signer, market, approx.dolaForDbr, 'BorrowOnBehalf');
 
     if (signatureResult) {
@@ -218,7 +245,7 @@ export const f2depositAndBorrowHelper = async (
     durationDays: number,
     isNativeCoin = false,
     isBorrowOnly = false,
-    dbrHelperType = DEFAULT_FIRM_HELPER_TYPE,
+    dbrHelperType: 'curve-v2' | 'balancer' = DEFAULT_FIRM_HELPER_TYPE,
 ) => {
     const approx = await f2approxDbrAndDolaNeeded(signer, borrow, dbrBuySlippage, durationDays, dbrHelperType);
 
@@ -430,18 +457,63 @@ export const getDBRRiskColor = (timestamp: number, comparedTo: number) => {
     return getRiskColor((timestamp - comparedTo) / (365 * ONE_DAY_MS) * 300);
 }
 
-export const getDbrPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider) => {
+// Keep historical TriDBR prices until governance sets the ALE executor
+const isAeroDbrPool = async (provider: providers.Provider, blockTag: number) => {
+    if (!ALE_V6 || blockTag < ALE_V6.fromBlock) return false;
+    const ale = new Contract(ALE_V6.address, F2_HELPER_ABI, provider);
+    const executor = await ale.dbrSwap({ blockTag });
+    if (executor === BURN_ADDRESS) return false;
+    if (executor.toLowerCase() !== ALE_V6.executor.toLowerCase()) throw new Error('Unknown DBR swap executor');
+    return true;
+}
+
+const getAeroDbrPrice = async (provider: providers.Provider, blockTag: number) => {
+    const pool = new Contract(AERO_DBR_POOL, [
+        'function observe(uint32[]) view returns(int56[],uint160[])',
+        'function liquidity() view returns(uint128)',
+    ], provider);
+    const period = 30 * 60;
+    const [[ticks], liquidity] = await Promise.all([
+        pool.observe([period, 0], { blockTag }),
+        pool.liquidity({ blockTag }),
+    ]);
+    if (liquidity.isZero()) throw new Error('No active DBR liquidity');
+    // DOLA is token0, both tokens have 18 decimals
+    const tick = Math.floor(ticks[1].sub(ticks[0]).toNumber() / period);
+    const priceInDola = Math.pow(1.0001, -tick);
+    return { priceInDola, priceInDolaBn: getNumberToBn(priceInDola) };
+}
+
+export const getInvPriceUsd = async (provider: providers.Provider, blockTag: BlockTag = 'latest') => {
+    const feed = new Contract(INV_FEED, ['function latestAnswer() view returns(int256)'], provider);
+    const price = getBnToNumber(await feed.latestAnswer({ blockTag }));
+    if (!(price > 0)) throw new Error('Invalid INV price');
+    return price;
+}
+
+export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: number) => {
+    const blockTag = block ?? await SignerOrProvider.getBlockNumber();
+    if (await isAeroDbrPool(SignerOrProvider, blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         ['function price_oracle(uint) public view returns(uint)'],
         SignerOrProvider,
     );
-    const priceInDolaBn = await crvPool.price_oracle('0');
+    const priceInDolaBn = await crvPool.price_oracle('0', { blockTag });
     const priceInDola = getBnToNumber(priceInDolaBn);
     return { priceInDolaBn: priceInDolaBn, priceInDola: priceInDola };
 }
 
-export const getHistoricDbrPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider, block: number) => {
+export const getHistoricDbrPrice = async (SignerOrProvider: providers.Provider, block: number) => {
+    if (await isAeroDbrPool(SignerOrProvider, block)) {
+        const [price, dolaUsd, invUsd] = await Promise.all([
+            getAeroDbrPrice(SignerOrProvider, block),
+            getDolaUsdPriceOnCurve(SignerOrProvider, block),
+            getInvPriceUsd(SignerOrProvider, block),
+        ]);
+        if (!dolaUsd.price) throw new Error('Invalid DOLA price');
+        return { ...price, priceInInv: price.priceInDola * dolaUsd.price / invUsd, block };
+    }
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         [
@@ -476,7 +548,7 @@ export const getChainlinkDolaUsdPrice = async (SignerOrProvider: JsonRpcSigner |
     }
 }
 
-export const getDolaUsdPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | Web3Provider, block?: BlockTag) => {
+export const getDolaUsdPriceOnCurve = async (SignerOrProvider: JsonRpcSigner | providers.Provider, block?: BlockTag) => {
     try {
         const dolaFeedContract = new Contract(DOLA_FEED, ['function latestAnswer() public view returns(int256)'], SignerOrProvider);
         const crvPool = new Contract(

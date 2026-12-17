@@ -75,7 +75,7 @@ export const DsaUI = () => {
     return <VStack w='full' maxW='470px' spacing="4">
         <HStack justify="space-between" w='full'>
             <StatBasic message="Annual Percentage Rate of DBR rewards" isLoading={isLoading} name="DSA APR" value={`${shortenNumber(dsaApr, 2)}%`} />
-            <StatBasic message="Market price of DBR on Curve" isLoading={isLoading} name="DBR price" value={`${shortenNumber(dbrPrice, 4, true)}`} />
+            <StatBasic message="Market price of DBR" isLoading={isLoading} name="DBR price" value={`${shortenNumber(dbrPrice, 4, true)}`} />
         </HStack>
         {
             monthlyDbrRewards > 0 && <InfoMessage

@@ -36,7 +36,7 @@ export const F2Header = () => {
   // const rewardTokenMarket = markets?.find((v) => v.token === process.env.NEXT_PUBLIC_REWARD_STAKED_TOKEN)
   const { totalSupply } = useDOLA()
   const { prices } = usePrices()
-  const { priceUsd: dbrPrice } = useDBRPrice();
+  const { priceUsd: dbrPrice, priceDola } = useDBRPrice();
 
   const getStarted = () => {
     const newPath = router.asPath.replace(router.pathname, '/firm');
@@ -120,7 +120,7 @@ export const F2Header = () => {
               onClick={getStarted}
               bg="url('/assets/v2/dola.png')"
               title="Borrow DOLA"
-              subtitle={`${shortenNumber(dbrPrice * 100, 2)}% Fixed-Rate`}
+              subtitle={`${shortenNumber((priceDola || 0) * 100, 2)}% Fixed-Rate`}
             />
           </Stack>
         </Stack>

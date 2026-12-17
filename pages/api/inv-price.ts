@@ -2,9 +2,9 @@ import 'source-map-support'
 import { getCacheFromRedis, redisSetWithTimestamp } from '@app/util/redis'
 import { NetworkIds } from '@app/types'
 import { getProvider } from '@app/util/providers'
-import { inverseViewer } from '@app/util/viewer'
+import { getInvPriceUsd } from '@app/util/f2'
 
-const cacheKey = `inv-price-v1.0.0`;
+const cacheKey = `inv-price-v1.0.1`;
 
 export default async function handler(req, res) {
     const { cacheFirst } = req.query;
@@ -17,8 +17,7 @@ export default async function handler(req, res) {
             return
         }
 
-        const viewer = inverseViewer(getProvider(NetworkIds.mainnet));
-        const invPrice = await viewer.tokens.getInvPrice();
+        const invPrice = await getInvPriceUsd(getProvider(NetworkIds.mainnet));
 
         const prices = {
             'inverse-finance': invPrice,            

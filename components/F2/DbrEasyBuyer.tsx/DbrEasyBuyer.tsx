@@ -2,7 +2,7 @@ import { Image, useDisclosure, VStack, Text, HStack, Stack } from "@chakra-ui/re
 import { AutoBuyDbrDurationInputs } from "../forms/FirmFormSubcomponents/FirmDbrHelper";
 import { useEffect, useState } from "react";
 import { useAccount } from "@app/hooks/misc";
-import { useAccountDBR, useDBRPrice, useTriCryptoSwap } from "@app/hooks/useDBR";
+import { useAccountDBR, useDBRPrice, useDbrSwapQuote } from "@app/hooks/useDBR";
 import EnsoZap from "@app/components/ThirdParties/enso/EnsoZap";
 import { useSavingsOpportunities } from "@app/components/sDola/SavingsOpportunities";
 import { BUY_LINKS, DBR_ADDRESS } from "@app/config/constants";
@@ -69,7 +69,7 @@ export const DbrEasyBuyerModal = ({
     const { topStable, isLoading: isLoadingStables } = useSavingsOpportunities(account);
 
     const { debt, dbrExpiryDate, isLoading: isLoadingAccountDBR } = useAccountDBR(account);
-    const { priceUsd: dbrPriceUsd } = useDBRPrice();
+    const { priceUsd: dbrPriceUsd, dolaUsd } = useDBRPrice();
     const [duration, setDuration] = useState(365);
     const [durationType, setDurationType] = useState('months');
     const [durationTypedValue, setDurationTypedValue] = useState(3);
@@ -83,9 +83,8 @@ export const DbrEasyBuyerModal = ({
 
     const dbrNeeded = _debtToCover / 365 * duration;
     const dbrUsdCost = dbrNeeded * dbrPriceUsd;
-    const { price: dbrRate } = useTriCryptoSwap(dbrUsdCost, 0, 1);
-    const effectiveSwapPrice = dbrRate ? 1 / dbrRate : 0;
-    const dbrUsdCostWithSlippage = dbrNeeded * effectiveSwapPrice;
+    const { amount: dolaNeeded } = useDbrSwapQuote(dbrNeeded, 'exactOut');
+    const dbrUsdCostWithSlippage = dolaNeeded && dolaUsd ? dolaNeeded * dolaUsd : dbrUsdCost;
 
     useEffect(() => {
         if (isInited || isLoadingAccountDBR || isLoadingStables || !dbrPriceUsd) return;
@@ -180,7 +179,7 @@ export const DbrEasyBuyerModal = ({
                             <SkeletonBlob mt="0" w='full' h={{ base: 'auto', lg: '338px' }} />
                         </Container> : <EnsoZap
                             containerProps={{ h: { base: 'auto', lg: '370px' } }}
-                            retriggerUsdConversionKey={`dbr-${duration}-${debtToCover}-${refreshIndex}`}
+                            retriggerUsdConversionKey={`dbr-${duration}-${debtToCover}-${Math.ceil(dbrUsdCostWithSlippage)}-${refreshIndex}`}
                             defaultTokenIn={topStable?.token?.address}
                             defaultTokenOut={DBR_ADDRESS}
                             defaultAmountInUSD={dbrUsdCostWithSlippage ? Math.ceil(dbrUsdCostWithSlippage) : undefined}
