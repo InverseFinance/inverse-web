@@ -457,9 +457,14 @@ export const getDBRRiskColor = (timestamp: number, comparedTo: number) => {
     return getRiskColor((timestamp - comparedTo) / (365 * ONE_DAY_MS) * 300);
 }
 
-// Follow ALE at the requested block so historical prices survive the pool switch
-const isAeroDbrPool = (block: number) => {
-    return !!ALE_V6 && block >= ALE_V6.fromBlock;
+// Keep historical TriDBR prices until governance sets the ALE executor
+const isAeroDbrPool = async (provider: providers.Provider, blockTag: number) => {
+    if (!ALE_V6 || blockTag < ALE_V6.fromBlock) return false;
+    const ale = new Contract(ALE_V6.address, F2_HELPER_ABI, provider);
+    const executor = await ale.dbrSwap({ blockTag });
+    if (executor === BURN_ADDRESS) return false;
+    if (executor.toLowerCase() !== ALE_V6.executor.toLowerCase()) throw new Error('Unknown DBR swap executor');
+    return true;
 }
 
 const getAeroDbrPrice = async (provider: providers.Provider, blockTag: number) => {
@@ -488,7 +493,7 @@ export const getInvPriceUsd = async (provider: providers.Provider, blockTag: Blo
 
 export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: number) => {
     const blockTag = block ?? await SignerOrProvider.getBlockNumber();
-    if (isAeroDbrPool(blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
+    if (await isAeroDbrPool(SignerOrProvider, blockTag)) return getAeroDbrPrice(SignerOrProvider, blockTag);
     const crvPool = new Contract(
         '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
         ['function price_oracle(uint) public view returns(uint)'],
@@ -500,7 +505,7 @@ export const getDbrPrice = async (SignerOrProvider: providers.Provider, block?: 
 }
 
 export const getHistoricDbrPrice = async (SignerOrProvider: providers.Provider, block: number) => {
-    if (isAeroDbrPool(block)) {
+    if (await isAeroDbrPool(SignerOrProvider, block)) {
         const [price, dolaUsd, invUsd] = await Promise.all([
             getAeroDbrPrice(SignerOrProvider, block),
             getDolaUsdPriceOnCurve(SignerOrProvider, block),

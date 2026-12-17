@@ -92,8 +92,11 @@ export const ALE_V2 = '0x5233f4C2515ae21B540c438862Abb5603506dEBC';
 export const ALE_V3 = '0x4dF2EaA1658a220FDB415B9966a9ae7c3d16e240';
 export const ALE_V4 = '0x39D167Fe676EFC3be49bE874a37349A5D89f9058';
 export const ALE_V5 = '0x43Fa5E63253b00D5e34f42e711D734A058142055';
-// Set the deployment addresses and the first Aero pricing block at the ALE v1.6 cutover.
-export const ALE_V6 = undefined as { address: string, executor: string, fromBlock: number } | undefined;
+export const ALE_V6 = {
+    address: '0x4a87C261b959B0820F517e4E5f8aF8E80E9583Fe',
+    executor: '0x911A2AD618879e91B237c2a0fc1F1f7B5AeD6e78',
+    fromBlock: 26650827,
+} as { address: string, executor: string, fromBlock: number } | undefined;
 export const ALE_VERSIONS = [ALE_V2, ALE_V3, ALE_V4, ALE_V5, ...(ALE_V6 ? [ALE_V6.address] : [])];
 
 export const PSM_ADDRESS = '0x1d02f2841afA3Cc20435a8c804C24dEaC5F30DFa';
