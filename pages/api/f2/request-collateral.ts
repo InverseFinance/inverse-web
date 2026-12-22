@@ -1,5 +1,5 @@
 import { ERC20_ABI } from "@app/config/abis";
-import { REQ_COL_SIGN_MSG, TOKENS_VIEWER } from "@app/config/constants";
+import { BURN_ADDRESS, REQ_COL_SIGN_MSG, TOKENS_VIEWER } from "@app/config/constants";
 import { NetworkIds } from "@app/types";
 import { getBnToNumber } from "@app/util/markets";
 import { getGroupedMulticallOutputs, getMulticallOutput } from "@app/util/multicall";
@@ -9,6 +9,11 @@ import { BigNumber, Contract } from "ethers";
 import { isAddress, verifyMessage } from "ethers/lib/utils";
 
 const cacheKey = 'collateral-requests-v1.0.2';
+
+// the token address and decimals are optional (a request can be made with only a symbol) and user-supplied:
+// without valid ones the balance is n/a, one request must not make the whole list fail
+const canReadBalance = ({ value, account, decimals }: { value?: string, account?: string, decimals?: string | number }) =>
+    !!value && isAddress(value) && !!account && /^\d{1,2}$/.test(String(decimals));
 
 export default async function handler(req, res) {
     const {
@@ -32,8 +37,10 @@ export default async function handler(req, res) {
             const [balances, invBalances, invVotes] = await getGroupedMulticallOutputs(
                 [
                     data?.requests.map(r => {
-                        const contract = new Contract(r.value, ERC20_ABI, provider)
-                        return { contract, functionName: 'balanceOf', params: [r.account], forceFallback: !r.value || !r.account || !r.decimals, fallbackValue: 'n/a' }
+                        const hasBalance = canReadBalance(r);
+                        // the Contract constructor throws if the address is undefined, even if not called
+                        const contract = new Contract(hasBalance ? r.value : BURN_ADDRESS, ERC20_ABI, provider)
+                        return { contract, functionName: 'balanceOf', params: [r.account], forceFallback: !hasBalance, fallbackValue: 'n/a' }
                     }),
                     data?.requests.map(r => {
                         const contract = new Contract(TOKENS_VIEWER, ["function getAccountTotalInv(address) external view returns (uint256)"], provider)
