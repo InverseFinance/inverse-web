@@ -12,8 +12,8 @@ const CRV = '0xD533a949740bb3306d119CC777fa900bA034cd52';
 const CVX = '0x4e3FBD56CD56c3e72c1403e103b45Db9da5B9D2B';
 const SECONDS_PER_YEAR = 31536000;
 const REQUEST_TIMEOUT_MS = 10000;
-// a pool under this tvl, shut down or broken has no meaningful APR (the stable-yields-ui does not list it)
-const MIN_POOL_TVL_USD = 1000000;
+// a pool shut down, broken or almost empty has no meaningful APR
+const MIN_POOL_TVL_USD = 100000;
 // ConvexToken mints less CVX per CRV at each supply cliff
 const CVX_MAX_SUPPLY = parseUnits('100000000', 18);
 const CVX_TOTAL_CLIFFS = 1000;
