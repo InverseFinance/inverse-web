@@ -51,7 +51,7 @@ export const prepareLeveragePosition = async (
     let dbrApprox;
     let dbrInputs = { dolaParam: '0', dbrParam: '0' };
 
-    if (durationDays && dbrBuySlippage) {
+    if (durationDays && dbrBuySlippage !== undefined) {
         dbrApprox = await f2approxDbrAndDolaNeeded(signer, dolaToBorrowToBuyCollateral, dbrBuySlippage, durationDays);
         dbrInputs = getHelperDolaAndDbrParams('curve-v2', durationDays, dbrApprox);
     }

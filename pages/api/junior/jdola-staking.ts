@@ -3,7 +3,7 @@ import { getProvider } from '@app/util/providers';
 import { getCacheFromRedis, redisSetWithTimestamp } from '@app/util/redis'
 import { CHAIN_ID, JDOLA_AUCTION_ADDRESS } from '@app/config/constants';
 import { getMulticallOutput } from '@app/util/multicall';
-import { getDbrPriceOnCurve, getDolaUsdPriceOnCurve } from '@app/util/f2';
+import { getDbrPrice, getDolaUsdPriceOnCurve } from '@app/util/f2';
 import { getWeekIndexUtc } from '@app/util/misc';
 import { getOnChainData } from '../dola/sdola-comparator';
 import { getBnToNumber } from '@app/util/markets';
@@ -47,7 +47,7 @@ export default async function handler(req, res) {
         ], 1, undefined, provider);
 
         const promises = await Promise.allSettled([
-            getDbrPriceOnCurve(provider),
+            getDbrPrice(provider),
             getDolaUsdPriceOnCurve(provider),
             getOnChainData([{ address: JDOLA_AUCTION_ADDRESS, isNotVault: false }]),
         ]);

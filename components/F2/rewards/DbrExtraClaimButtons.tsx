@@ -3,24 +3,24 @@ import { Input } from "@app/components/common/Input"
 import { InfoMessage } from "@app/components/common/Messages"
 import { TextInfo } from "@app/components/common/Messages/TextInfo"
 import { Modal } from "@app/components/common/Modal"
-import { F2_ESCROW_ABI } from "@app/config/abis"
+import { DBR_REWARDS_HELPER_ABI, F2_ESCROW_ABI } from "@app/config/abis"
 import { BURN_ADDRESS } from "@app/config/constants"
 import { useAccount } from "@app/hooks/misc"
 import { useAppTheme } from "@app/hooks/useAppTheme"
-import { useAccountDBR, useAccountF2Markets, useDBRMarkets, useTriCryptoSwap } from "@app/hooks/useDBR"
+import { useAccountDBR, useAccountF2Markets, useDBRMarkets } from "@app/hooks/useDBR"
 import useEtherSWR from "@app/hooks/useEtherSWR"
 import { useStakedInFirm } from "@app/hooks/useFirm"
 import { usePrices } from "@app/hooks/usePrices"
 import { ZapperToken } from "@app/types"
 import { claimDbrAndSell } from "@app/util/firm-extra"
-import { getNumberToBn, shortenNumber, smartShortNumber } from "@app/util/markets"
+import { getBnToNumber, shortenNumber, smartShortNumber } from "@app/util/markets"
 import { preciseCommify } from "@app/util/misc"
 import { getNetworkConfigConstants } from "@app/util/networks"
-import { TOKEN_IMAGES } from "@app/variables/images"
+import useSWR from "swr"
 import { ChevronDownIcon, ChevronRightIcon } from "@chakra-ui/icons"
-import { VStack, Image, useDisclosure, Text, Stack, HStack, Select, RangeSlider, RangeSliderTrack, RangeSliderFilledTrack, RangeSliderThumb, Slider, SliderTrack, SliderFilledTrack, SliderThumb, Divider, Checkbox, FormControl, FormLabel } from "@chakra-ui/react"
+import { VStack, useDisclosure, Text, Stack, HStack, Select, Slider, SliderTrack, SliderFilledTrack, SliderThumb, Divider, Checkbox, FormControl, FormLabel } from "@chakra-ui/react"
 import { useWeb3React } from "@web3-react/core"
-import { Contract } from "ethers"
+import { BigNumber, Contract } from "ethers"
 import { isAddress } from "ethers/lib/utils"
 import { useEffect, useMemo, useState } from "react"
 
@@ -43,8 +43,10 @@ export const DbrRewardsModal = ({
     const { provider } = useWeb3React();
     const [isCustomAddress, setIsCustomAddress] = useState(false);
     const [customAddress, setCustomAddress] = useState('');
-    const [isFreshlyAuthorized, setIsFreshlyAuthorized] = useState(false);
-    const { debt } = useAccountDBR(isCustomAddress && isAddress(customAddress) ? customAddress : account);
+    const [authorizedEscrow, setAuthorizedEscrow] = useState('');
+    const destinationAddress = isCustomAddress ? customAddress : account;
+    const validRecipient = !!destinationAddress && isAddress(destinationAddress) && destinationAddress !== BURN_ADDRESS;
+    const { debt } = useAccountDBR(validRecipient ? destinationAddress : account);
     const { markets } = useDBRMarkets();
     const { escrow } = useStakedInFirm(account);
     const { data: claimersData } = useEtherSWR(
@@ -55,9 +57,8 @@ export const DbrRewardsModal = ({
             abi: F2_ESCROW_ABI,
         }
     );
-    const isHelperAllowedAsClaimer = isFreshlyAuthorized || (claimersData ? claimersData[0] : false);
-    const accountMarkets = useAccountF2Markets(markets, account);
-    const invMarket = accountMarkets?.find(m => m.isInv);
+    const isHelperAllowedAsClaimer = (!!escrow && authorizedEscrow === escrow) || !!claimersData?.[0];
+    const accountMarkets = useAccountF2Markets(markets, validRecipient ? destinationAddress : account);
     const marketsWithDebt = useMemo(() => {
         return accountMarkets.filter(m => m.debt > 0).sort((a, b) => b.debt - a.debt);
     }, [accountMarkets.map(m => m.debt).join('-')]);
@@ -65,21 +66,31 @@ export const DbrRewardsModal = ({
     const [slippage, setSlippage] = useState('1');
     const [hasRepay, setHasRepay] = useState(false);
     const [marketToRepay, setMarketToRepay] = useState('');
-    const [percentageForInv, setPercentageForInv] = useState(100);
-    const [percentageForDola, setPercentageForDola] = useState(0);
-    const [percentageForDbr, setPercentageForDbr] = useState(0);
+    const [percentageForDola, setPercentageForDola] = useState(100);
+    const percentageForDbr = 100 - percentageForDola;
     const [percentageRepay, setPercentageRepay] = useState(100);
-    const isValidPercentages = (percentageForInv + percentageForDola) <= 100;
-
-    // amounts of DOLA and INV for selling DBR
-    const { amountOut: dolaAmountOut } = useTriCryptoSwap(dbrRewardsInfo.balance, 1, 0);
-    const { amountOut: invAmountOut } = useTriCryptoSwap(dbrRewardsInfo.balance, 1, 2);
-    const slippageFactor = (1 - parseFloat(slippage) / 100);
-    const dolaMinOut = dolaAmountOut ? dolaAmountOut * (percentageForDola / 100) * slippageFactor : 0;
-    const invMinOut = invAmountOut ? invAmountOut * (percentageForInv / 100) * slippageFactor : 0;
-
+    const isValidPercentages = percentageForDola >= 0 && percentageForDola <= 100;
     const dolaPrice = prices ? prices['dola-usd']?.usd : 0;
-    const invPrice = prices ? prices['inverse-finance']?.usd : invMarket?.price||0;
+    const sellBps = percentageForDola * 100;
+    const repayBps = hasRepay && sellBps ? percentageRepay * 100 : 0;
+    const repayMarket = marketsWithDebt.find(m => m.address === marketToRepay);
+    const repayData = repayBps ? [marketToRepay, destinationAddress, repayBps] : [BURN_ADDRESS, BURN_ADDRESS, 0];
+    const claimData = (minOut: BigNumber) => [destinationAddress, destinationAddress, BURN_ADDRESS, minOut, sellBps, 0, 0];
+
+    // Simulate the actual fraction of the claim. A sale requires a positive minimum even in a preview.
+    const canQuote = isOpen && account && provider && validRecipient && isHelperAllowedAsClaimer && isValidPercentages && sellBps > 0 && (!repayBps || repayMarket);
+    const { data: preview, error } = useSWR(canQuote ? ['dbr-claim', account, escrow, destinationAddress, sellBps, marketToRepay, repayBps] : null, async () => {
+        const helper = new Contract(F2_DBR_REWARDS_HELPER, DBR_REWARDS_HELPER_ABI, provider!.getSigner());
+        const [dolaOut] = await helper.callStatic.claimAndSell(claimData(BigNumber.from(1)), repayData);
+        return { dolaOut: dolaOut as BigNumber, timestamp: Date.now() };
+    }, { refreshInterval: 30000 });
+
+    const slippageBps = Math.round(Number(slippage) * 100);
+    const hasInvalidSlippage = sellBps > 0 && !(slippageBps > 0 && slippageBps < 10000);
+    const minOut = sellBps && preview && !hasInvalidSlippage ? preview.dolaOut.mul(10000 - slippageBps).div(10000) : BigNumber.from(0);
+    const dolaMinOut = getBnToNumber(minOut);
+    const minRepaid = Math.min(dolaMinOut * repayBps / 10000, repayMarket?.debt || 0);
+    const hasInvalidMins = sellBps > 0 && (!!error || minOut.isZero());
 
     const changeSlippage = (e) => {
         setSlippage(e.target.value.replace(/[^0-9.]/, '').replace(/(\..*)\./g, '$1'));
@@ -91,35 +102,10 @@ export const DbrRewardsModal = ({
         return contract.setClaimer(F2_DBR_REWARDS_HELPER, true);
     }
 
-    const handleClaim = () => {
-        if (!account) return;
-        const destinationAddress = isCustomAddress ? customAddress : account;
-
-        const invBps = (percentageForInv * 100).toString();
-        const dolaBps = (percentageForDola * 100).toString();
-        const dolaMinOutBn = getNumberToBn(dolaMinOut);
-        const invMinOutBn = getNumberToBn(invMinOut);
-        const exchangeData = [destinationAddress, destinationAddress, destinationAddress, dolaMinOutBn, dolaBps, invMinOutBn, invBps];
-        const repayData = hasRepay ?
-            [marketToRepay, destinationAddress, (percentageRepay * 100).toString()]
-            : [BURN_ADDRESS, BURN_ADDRESS, '0'];
-        return claimDbrAndSell(provider.getSigner(), exchangeData, repayData);
-    }
-
-    const hasInvalidSlippage = (!slippage || slippage === '0' || isNaN(parseFloat(slippage)));
-    const hasInvalidMins = (percentageForDola > 0 && !dolaMinOut) || (percentageForInv > 0 && !invMinOut);
-
-    // first number: perc of dola, second number: INV
-    const handleSellRange = (range: number[]) => {
-        const [dola, inv] = range;
-        setPercentageForInv(inv);
-        setPercentageForDola(dola);
-    }
-
-    const handleSellPercentages = (range: number[]) => {
-        const [dola, inv] = range;
-        setPercentageForDola(dola);
-        setPercentageForInv(inv);
+    const handleClaim = async () => {
+        if (!account || !provider || !validRecipient || !isValidPercentages || hasInvalidMins || hasInvalidSlippage || (repayBps && !repayMarket)) return;
+        if (sellBps && (!preview || Date.now() - preview.timestamp > 60000)) throw new Error('Refresh the DBR claim quote');
+        return claimDbrAndSell(provider.getSigner(), claimData(minOut), repayData);
     }
 
     const handleRepaySlider = (percToReinvest: number) => {
@@ -127,24 +113,13 @@ export const DbrRewardsModal = ({
     }
 
     useEffect(() => {
-        if (!marketToRepay && marketsWithDebt?.length === 1) {
-            setMarketToRepay(marketsWithDebt[0].address);
-        }
-    }, [marketToRepay, marketsWithDebt]);
-
-    useEffect(() => {
-        setPercentageForDbr(Math.max(100 - percentageForInv - percentageForDola, 0));
-    }, [percentageForInv, percentageForDola])
-
-    const dolaInvCombo = <HStack justify="center" alignItems="center">
-        <Image borderRadius="50px" src={TOKEN_IMAGES.DOLA} h="14px" w="14px" />
-        <Image borderRadius="50px" src={TOKEN_IMAGES.INV} h="14px" w="14px" />
-    </HStack>
+        if (!repayMarket) setMarketToRepay(marketsWithDebt.length === 1 ? marketsWithDebt[0].address : '');
+    }, [repayMarket, marketsWithDebt]);
 
     const cleanTextValue = (value: string) => {
-        if(!value) return 0;
+        if (!value) return 0;
         const v = value.replace(/[^0-9]/, '');
-        return parseInt(v);
+        return parseInt(v) || 0;
     }
 
     return <Modal
@@ -167,33 +142,26 @@ export const DbrRewardsModal = ({
                     <InfoMessage
                         alertProps={{ w: 'full' }}
                         title="Advanced DBR Claim Options:"
-                        description={<VStack alignItems="flex-start" spacing="0">
-                            <Text>Sell your DBR rewards for INV/DOLA, repay debt in a market.</Text>
-                            <Text>When choosing INV, it will <b>automatically be staked in FiRM</b>.</Text>
-                        </VStack>
-                        }
+                        description="Keep your DBR rewards or sell a portion for DOLA and use the proceeds to repay debt."
                     />
                     <HStack w='full' justify="space-between">
                         <Text>DBR rewards: <b>{smartShortNumber(dbrRewardsInfo.balance)} (~{smartShortNumber(dbrRewardsInfo.balanceUSD, 2, true, true)})</b></Text>
                         {
-                            debt > 0 && <Text>My total debt: {smartShortNumber(debt, 2)} DOLA</Text>
+                            debt > 0 && <Text>{isCustomAddress ? "Recipient debt" : "My total debt"}: {smartShortNumber(debt, 2)} DOLA</Text>
                         }
                     </HStack>
                 </VStack>
                 <Divider borderColor="#ccc" />
                 <VStack w='full' alignItems="flex-start">
                     <Text fontSize="18px" fontWeight="bold">
-                        Sell DBR to other assets:
+                        Sell DBR for DOLA:
                     </Text>
                     <HStack w='full' justify="space-between">
-                        <Text color="mainTextColorLight" w='123px' cursor="pointer" textDecoration="underline" onClick={() => handleSellPercentages([100, 0])}>
+                        <Text color="mainTextColorLight" w='123px' cursor="pointer" textDecoration="underline" onClick={() => setPercentageForDola(100)}>
                             Sell all for DOLA
                         </Text>
-                        <Text color="mainTextColorLight" cursor="pointer" textDecoration="underline" onClick={() => handleSellPercentages([50, 50])}>
-                            50% DOLA / 50% INV
-                        </Text>
-                        <Text textAlign="right" color="mainTextColorLight" w='123px' cursor="pointer" textDecoration="underline" onClick={() => handleSellPercentages([0, 100])}>
-                            Sell all for INV
+                        <Text color="mainTextColorLight" cursor="pointer" textDecoration="underline" onClick={() => setPercentageForDola(0)}>
+                            Keep all DBR
                         </Text>
                     </HStack>
                     <HStack w='full' justify="space-between">
@@ -201,31 +169,7 @@ export const DbrRewardsModal = ({
                             <Text>DOLA %</Text>
                             <Input fontSize="14px" _focusVisible={false} border={!isValidPercentages ? '1px solid red' : undefined} py="0" maxH="30px" w='80px' value={percentageForDola} onChange={(e) => setPercentageForDola(cleanTextValue(e.target.value))} />
                         </HStack>
-                        {/* <HStack>
-                            <Text>DBR</Text>
-                            <Input value={percentageForDbr} onChange={(e) => setPercentageForDbr(cleanTextValue(e.target.value))} />
-                        </HStack> */}
-                        <HStack>
-                            <Text>INV %</Text>
-                            <Input fontSize="14px" _focusVisible={false} border={!isValidPercentages ? '1px solid red' : undefined} py="0" maxH="30px" w='80px' value={percentageForInv} onChange={(e) => setPercentageForInv(cleanTextValue(e.target.value))} />
-                        </HStack>
                     </HStack>
-                    {/* <RangeSlider
-                        aria-label={['min', 'max']}
-                        defaultValue={[0, 100]}
-                        onChange={val => handleSellRange(val)}
-                        value={[percentageForDola, percentageForInv]}
-                    >
-                        <RangeSliderTrack>
-                            <RangeSliderFilledTrack />
-                        </RangeSliderTrack>
-                        <RangeSliderThumb boxSize={8} index={0}>
-                            {percentageForDola === percentageForInv ? dolaInvCombo : <Image borderRadius="50px" src={TOKEN_IMAGES.DOLA} h="20px" w="20px" />}
-                        </RangeSliderThumb>
-                        <RangeSliderThumb boxSize={8} index={1}>
-                            {percentageForDola === percentageForInv ? dolaInvCombo : <Image borderRadius="50px" src={TOKEN_IMAGES.INV} h="20px" w="20px" />}
-                        </RangeSliderThumb>
-                    </RangeSlider> */}
                     <Divider borderColor="#ccc" />
                     <Text fontSize="18px" fontWeight="bold">
                         Result:
@@ -238,12 +182,7 @@ export const DbrRewardsModal = ({
                                 </Text>
                                 <Text fontWeight="bold" fontSize='18px'>{shortenNumber(percentageForDola, 0)}%</Text>
                             </HStack>
-                            <HStack w="100px" alignItems="center" justify="center">
-                                <Text color="accentTextColor" fontSize='18px' fontWeight="bold">
-                                    INV:
-                                </Text>
-                                <Text fontWeight="bold" fontSize='18px'>{shortenNumber(percentageForInv, 0)}%</Text>
-                            </HStack>
+
                             <HStack w="100px" alignItems="center" justify="flex-end">
                                 <Text color="accentTextColor" fontSize='18px' fontWeight="bold">
                                     DBR:
@@ -262,7 +201,7 @@ export const DbrRewardsModal = ({
                     </HStack>
                     <HStack w='full' justify="space-between">
                         <Text>Min. DOLA: <b>{dolaMinOut ? `${smartShortNumber(dolaMinOut, 2, false, true)} (${smartShortNumber(dolaMinOut * dolaPrice, 2, true)})` : '-'}</b></Text>
-                        <Text>Min. INV: <b>{invMinOut ? `${smartShortNumber(invMinOut, 2, false, true)} (${smartShortNumber(invMinOut * invPrice, 2, true)})` : '-'}</b></Text>
+                        {sellBps > 0 && error && <Text color="warning">Could not quote the DBR sale.</Text>}
                     </HStack>
                 </VStack>
                 <VStack spacing="0" w='full' alignItems="flex-start">
@@ -338,11 +277,11 @@ export const DbrRewardsModal = ({
                                     <HStack w='full' justify="space-between">
                                         <HStack>
                                             <Text>Keeping min.:</Text>
-                                            <Text>{dolaMinOut && percentageRepay < 100 ? `~${preciseCommify(dolaMinOut * (1 - percentageRepay / 100), 2)}` : '-'}</Text>
+                                            <Text>{dolaMinOut ? `~${preciseCommify(dolaMinOut - minRepaid, 2)}` : '-'}</Text>
                                         </HStack>
                                         <HStack>
                                             <Text>Repaying min. debt:</Text>
-                                            <Text>{dolaMinOut && percentageRepay > 0 ? `~${preciseCommify(dolaMinOut * percentageRepay / 100, 2)}` : '-'}</Text>
+                                            <Text>{dolaMinOut && percentageRepay > 0 ? `~${preciseCommify(minRepaid, 2)}` : '-'}</Text>
                                         </HStack>
                                     </HStack>
                                 </VStack>
@@ -354,11 +293,11 @@ export const DbrRewardsModal = ({
             <VStack alignItems="center" w='full'>
                 {
                     !isHelperAllowedAsClaimer ?
-                        <RSubmitButton refreshOnSuccess={false} onSuccess={() => setIsFreshlyAuthorized(true)} onClick={authorizeAsClaimer} p="6" w='fit-content' fontSize="18px">
+                        <RSubmitButton refreshOnSuccess={false} onSuccess={() => setAuthorizedEscrow(escrow || '')} onClick={authorizeAsClaimer} p="6" w='fit-content' fontSize="18px">
                             1/2 - Authorize DBR Rewards Helper
                         </RSubmitButton>
                         :
-                        <RSubmitButton onSuccess={onSuccess} refreshOnSuccess={true} disabled={!isValidPercentages || hasInvalidSlippage || hasInvalidMins || (hasRepay && !marketToRepay) || (isCustomAddress && (!isAddress(customAddress) || customAddress === BURN_ADDRESS))} onClick={handleClaim} p="6" w='fit-content' fontSize="18px">
+                        <RSubmitButton onSuccess={onSuccess} refreshOnSuccess={true} disabled={!isValidPercentages || hasInvalidSlippage || hasInvalidMins || (repayBps > 0 && !repayMarket) || (isCustomAddress && (!isAddress(customAddress) || customAddress === BURN_ADDRESS))} onClick={handleClaim} p="6" w='fit-content' fontSize="18px">
                             Confirm
                         </RSubmitButton>
                 }

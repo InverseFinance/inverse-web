@@ -4,7 +4,7 @@ import { getCacheFromRedis, redisSetWithTimestamp } from '@app/util/redis'
 import { CHAIN_ID, SINV_ADDRESS_V1, SINV_ESCROW_ADDRESS_V1 } from '@app/config/constants';
 
 import { getMulticallOutput } from '@app/util/multicall';
-import { getDbrPriceOnCurve } from '@app/util/f2';
+import { getDbrPrice } from '@app/util/f2';
 import { formatInvStakingData, getDbrDistributorContract, getSInvContract, getSinvEscrowContract } from '@app/util/sINV';
 import { F2_MARKETS_CACHE_KEY } from '../f2/fixed-markets';
 
@@ -52,7 +52,7 @@ export default async function handler(req, res) {
             getData(sInvEscrowContractV1, distroContract, sInvContractV1),
         ]);
 
-        const { priceInDola: dbrDolaPrice } = await getDbrPriceOnCurve(provider);
+        const { priceInDola: dbrDolaPrice } = await getDbrPrice(provider);
 
         const v2FormattedData = formatInvStakingData(dbrDolaPrice, invStakingDataV2, firmInv.supplyApy, firmInv.dbrInvExRate, firmInv.invStakedViaDistributor, undefined, 0, 'V2');
         const v1FormattedData = formatInvStakingData(dbrDolaPrice, invStakingDataV1, firmInv.supplyApy, firmInv.dbrInvExRate, firmInv.invStakedViaDistributor, undefined, 0, 'V1');

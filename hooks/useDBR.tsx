@@ -12,7 +12,6 @@ import { BURN_ADDRESS, ONE_DAY_MS, ONE_DAY_SECS, VNET_SIMS_ENABLED } from "@app/
 import { parseUnits } from "@ethersproject/units";
 import useSWR from "swr";
 import { useWeb3React } from "@web3-react/core";
-import { useDOLAPriceLive } from "./usePrices";
 import { timestampToUTC, utcDateStringToTimestamp } from "@app/util/misc";
 import { useState } from "react";
 // import { useUserPtApy } from "@app/util/pendle";
@@ -372,61 +371,29 @@ export const useDBRBalancePrice = (): { price: number | undefined } => {
 }
 
 export const useDBRPriceLive = (): { priceUsd: number | undefined, priceDola: number | undefined } => {
-  const { price: dolaPrice } = useDOLAPriceLive();
-  const { data } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'price_oracle', '0'],
-    ],
-    abi: [
-      'function price_oracle(uint) public view returns(uint)',
-    ],
-  });
+  const { data } = useCustomSWR('/api/dbr', fetcher);
+  return { priceUsd: data?.priceUsd, priceDola: data?.priceDola }
+}
 
+export const useDbrSwapQuote = (amount: number, side: 'buy' | 'sell' | 'inv' | 'exactOut') => {
+  const size = amount > 0 && Number.isFinite(amount) ? getNumberToBn(amount) : zero;
+  const key = size.gt(0) ? `/api/dbr/quote?amount=${size}&side=${side}` : null;
+  const { data, error } = useSWR(key, fetcher, { refreshInterval: 30000 });
+  const result = data?.amount && !error && data.timestamp > Date.now() - 60000 ? getBnToNumber(BigNumber.from(data.amount)) : 0;
   return {
-    priceUsd: data && data[0] && !!dolaPrice ? getBnToNumber(data[0]) * dolaPrice : undefined,
-    priceDola: data && data[0] ? getBnToNumber(data[0]) : undefined,
+    amount: result,
+    price: result && amount ? result / amount : 0,
+    isLoading: !!key && !data && !error,
   }
 }
 
-export const useDBRSwapPrice = (dolaWorthOfDbrAsk = '1000'): { price: number | undefined, isLoading: boolean } => {
-  const _ask = dolaWorthOfDbrAsk?.toString() === '0' ? '1000' : dolaWorthOfDbrAsk;
-  const { data, error } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'get_dy', 1, 0, parseUnits(_ask)],
-    ],
-    abi: ['function get_dy(uint i, uint j, uint dx) public view returns(uint)'],
-  });
-
-  const price = data && data[0] ? 1 / (getBnToNumber(data[0]) / parseFloat(_ask)) : undefined;
-
-  return {
-    price,
-    isLoading: !data && !error,
-  }
-}
-
-export const useTriCryptoSwap = (amountToSell: number, srcIdx = 1, dstIdx = 0): { amountOut: number | null, price: number | null, isLoading: boolean, isError: boolean } => {
-  const { data, error } = useEtherSWR({
-    args: [
-      ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d', 'get_dy', srcIdx, dstIdx, parseUnits(amountToSell.toString(), 18)],
-    ],
-    abi: ['function get_dy(uint i, uint j, uint dx) public view returns(uint)'],
-  });
-
-  return {
-    amountOut: data ? getBnToNumber(data[0]) : null,
-    price: data ? getBnToNumber(data[0]) / amountToSell : null,
-    isLoading: !error && !data,
-    isError: !!error,
-  }
+export const useDBRSwapPrice = (dolaWorthOfDbrAsk = '1000') => {
+  const { price, isLoading } = useDbrSwapQuote(Number(dolaWorthOfDbrAsk) || 1000, 'sell');
+  return { price: price ? 1 / price : undefined, isLoading }
 }
 
 export const useDBRPrice = (): { priceUsd: number, priceDola: number | undefined, dolaUsd: number } => {
-  const { data: apiData } = useCustomSWR(`/api/dbr`, fetcher);
-  const { priceUsd: livePriceUsd, priceDola: livePriceDola } = useDBRPriceLive();
-
-  const priceUsd = livePriceUsd ?? (apiData?.priceUsd || 0);
-  const priceDola = livePriceDola ?? (apiData?.priceDola || 0);
+  const { priceUsd = 0, priceDola = 0 } = useDBRPriceLive();
 
   return {
     priceUsd,
@@ -471,9 +438,9 @@ export const useDBR = (): {
   const maxYearlyRewardRate = maxRewardRate * ONE_DAY_SECS * 365;
 
   return {
-    timestamp: livePrice && extraData ? +(new Date()) : apiData?.timestamp,
-    priceUsd: livePrice ?? (apiData?.priceUsd || 0.04),
-    priceDola: priceDola ?? (apiData?.priceDola || 0.04),
+    timestamp: apiData?.timestamp,
+    priceUsd: livePrice ?? (apiData?.priceUsd || 0),
+    priceDola: priceDola ?? (apiData?.priceDola || 0),
     totalSupply: extraData ? getBnToNumber(extraData[0]) : (apiData?.totalSupply || 0),
     totalDueTokensAccrued: extraData ? getBnToNumber(extraData[1]) : (apiData?.totalDueTokensAccrued || 0),
     operator: extraData ? extraData[2] : apiData?.operator || '0x926dF14a23BE491164dCF93f4c468A50ef659D5B',
@@ -539,24 +506,20 @@ export const useDBRReplenishmentPrice = (): SWR & {
   }
 }
 
-export const useDBRNeeded = (borrowAmount: string, durationDays: number, iterations?: number, dbrBuySlippage?: number | string): SWR & {
-  dolaNeeded: number,
-  dbrNeeded: number,
-} => {
+export const useDBRNeeded = (borrowAmount: string, durationDays: number, iterations?: number, dbrBuySlippage?: number | string) => {
   const { provider } = useWeb3React();
 
-  const { data, error } = useSWR(`dbr-helper-approx-${borrowAmount}-${durationDays}-${iterations}-${dbrBuySlippage||''}`, async () => {
-    if (!borrowAmount) {
-      return undefined;
-    }
-    return await f2approxDbrAndDolaNeeded(provider?.getSigner(), parseUnits(borrowAmount), dbrBuySlippage || '0', durationDays, 'curve-v2', iterations);
+  const enabled = !!provider && Number(borrowAmount) > 0 && durationDays > 0;
+  const key = enabled ? `dbr-helper-approx-${borrowAmount}-${durationDays}-${iterations}-${dbrBuySlippage || ''}` : null;
+  const { data, error } = useSWR(key, async () => {
+    return f2approxDbrAndDolaNeeded(provider!.getSigner(), parseUnits(borrowAmount), dbrBuySlippage || '0', durationDays, 'curve-v2', iterations);
   }, {
-    refreshInterval: 100000,
+    refreshInterval: 30000,
   });
 
   return {
     ...data,
-    isLoading: !error && !data,
+    isLoading: enabled && !error && !data,
     isError: error,
   }
 }

@@ -12,7 +12,7 @@ import { parseEther } from "@ethersproject/units";
 import { BigNumber, Contract } from "ethers";
 import { INV_BUY_BACK_AUCTION_HELPER_ABI } from "@app/config/abis";
 import { getBnToNumber, getNumberToBn, shortenNumber } from "@app/util/markets";
-import { useDBRMarkets, useDBRPrice, useTriCryptoSwap } from "@app/hooks/useDBR";
+import { useDBRMarkets, useDBRPrice, useDbrSwapQuote } from "@app/hooks/useDBR";
 import { useINVBalance } from "@app/hooks/useBalances";
 import { SmallTextLoader } from "@app/components/common/Loaders/SmallTextLoader";
 import { Input } from "@app/components/common/Input";
@@ -36,13 +36,10 @@ export const InvBuyBackUI = () => {
 
   const defaultRefAmount = "1"
 
-  const srcIndex = 2
-  const { price: dbrSwapPriceRef } = useTriCryptoSwap(parseFloat(defaultRefAmount), srcIndex, 1);
-  const { price: dbrSwapPrice, isLoading: isCurvePriceLoading } = useTriCryptoSwap(parseFloat(!invAmount || invAmount === '0' ? defaultRefAmount : invAmount), srcIndex, 1);
-
+  const { price: dbrSwapPriceRef } = useDbrSwapQuote(parseFloat(defaultRefAmount), 'inv');
+  const { price: dbrSwapPrice } = useDbrSwapQuote(floatInvAmount || parseFloat(defaultRefAmount), 'inv');
   const dbrSwapPriceInToken = dbrSwapPrice ? 1 / dbrSwapPrice : 0;
   const dbrSwapPriceRefInToken = dbrSwapPriceRef ? 1 / dbrSwapPriceRef : 0;
-  const invMarketPrice = dbrSwapPriceInToken || dbrSwapPriceRefInToken;
   const invAuctionPricingData = useDbrAuctionPricing({ auctionType: 'invBuyBack', helperAddress: INV_BUY_BACK_AUCTION_HELPER, tokenAmount: invAmount, dbrAmount: '1', slippage, isExactToken: true, dbrSwapPriceRefInToken: dbrSwapPriceRefInToken });
 
   const {
@@ -152,7 +149,7 @@ export const InvBuyBackUI = () => {
                 )}
               </HStack>
               <HStack w="full" justify="space-between">
-                <Text fontSize="12px" color={dbrAuctionPriceInToken < dbrSwapPriceInToken ? 'success' : 'warning'}>
+                <Text fontSize="12px" color={!dbrSwapPriceInToken ? undefined : dbrAuctionPriceInToken < dbrSwapPriceInToken ? 'success' : 'warning'}>
                   Auction price:
                 </Text>
                 <Text fontSize="12px" fontWeight="bold">
@@ -163,7 +160,7 @@ export const InvBuyBackUI = () => {
               </HStack>
               <HStack w="full" justify="space-between">
                 <Text fontSize="12px">
-                  INV market price:
+                  Market price via Aero:
                 </Text>
                 <Text fontSize="12px" fontWeight="bold">
                   {dbrSwapPriceInToken > 0 && dbrPriceUsd > 0

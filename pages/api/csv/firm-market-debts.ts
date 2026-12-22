@@ -2,7 +2,7 @@ import { getCacheFromRedis, redisSetWithTimestamp } from "@app/util/redis";
 import { getProvider } from "@app/util/providers";
 import { NetworkIds } from "@app/types";
 import { getNetworkConfigConstants } from "@app/util/networks";
-import { getChainlinkDolaUsdPrice, getDbrPriceOnCurve, getDolaUsdPriceOnCurve } from "@app/util/f2";
+import { getChainlinkDolaUsdPrice, getDbrPrice, getDolaUsdPriceOnCurve } from "@app/util/f2";
 import { inverseViewer } from "@app/util/viewer";
 
 const { F2_MARKETS } = getNetworkConfigConstants();
@@ -24,7 +24,7 @@ export default async (req, res) => {
             dolaUsdPriceData,
         ] = await Promise.all([
             ifvr.firm.getMarketListData(F2_MARKETS.map(m => m.hasNowInvalidFeed ? '0x0000000000000000000000000000000000000000' : m.address)),
-            getDbrPriceOnCurve(provider),
+            getDbrPrice(provider),
             getDolaUsdPriceOnCurve(provider),
         ]);
 
