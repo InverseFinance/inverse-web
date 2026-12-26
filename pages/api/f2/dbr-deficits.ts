@@ -1,3 +1,4 @@
+import { dbrPools, sumDbrReserves } from '@app/util/aero-liquidity';
 import { BigNumber, Contract } from 'ethers'
 import 'source-map-support'
 import { DBR_ABI } from '@app/config/abis'
@@ -12,7 +13,7 @@ import { dbrCircSupplyCacheKey } from '../dbr/circulating-supply';
 
 const { F2_MARKETS, DBR } = getNetworkConfigConstants();
 
-export const DBR_SPENDERS_CACHE_KEY = `f2dbr-v1.0.7`;
+export const DBR_SPENDERS_CACHE_KEY = `f2dbr-v1.0.8`;
 
 export default async function handler(req, res) {
   const { cacheFirst } = req.query;
@@ -44,7 +45,7 @@ export default async function handler(req, res) {
 
     dbrUsers = [...new Set(dbrUsers)];
 
-    const [signedBalanceBn, debtsBn, triDbrLpBalancesBn, triDbrLpBalances2Bn, uniswapV4PoolManagerBalanceBn, dbrDolaLpBn] = await getGroupedMulticallOutputs(
+    const [signedBalanceBn, debtsBn, reserves] = await getGroupedMulticallOutputs(
       [
         dbrUsers.map(u => {
           return { contract: dbrContract, functionName: 'signedBalanceOf', params: [u] }
@@ -52,48 +53,17 @@ export default async function handler(req, res) {
         dbrUsers.map(u => {
           return { contract: dbrContract, functionName: 'debts', params: [u] }
         }),
-        // tri-dbr lp
-        [
-          {
-            contract: dbrContract,
-            functionName: 'balanceOf',
-            params: ['0xC7DE47b9Ca2Fc753D6a2F167D8b3e19c6D18b19a'],
-            fallbackValue: BigNumber.from('0'),
-          }
-        ],
-        // tri-dbr new lp
-        [
-          {
-            contract: dbrContract,
-            functionName: 'balanceOf',
-            params: ['0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d'],
-            fallbackValue: BigNumber.from('0'),
-          }
-        ],
-        // uniswap v4 pool manager
-        [
-          {
-            contract: dbrContract,
-            functionName: 'balanceOf',
-            params: ['0x000000000004444c5dc75cB358380D2e3dE08A90'],
-            fallbackValue: BigNumber.from('0'),
-          }
-        ],
-        // dbr dola lp
-        [
-          {
-            contract: dbrContract,
-            functionName: 'balanceOf',
-            params: ['0x602462247fF487FBf3E091f98D505F73a205e3A0'],
-            fallbackValue: BigNumber.from('0'),
-          }
-        ],
-      ]
+        dbrPools.map(holder => ({ contract: dbrContract, functionName: 'balanceOf', params: [holder] })),
+      ], 1, await provider.getBlockNumber(), provider, true
     );
 
-    const circSupply =  parseFloat((await getCacheFromRedis(dbrCircSupplyCacheKey, false)) || '0');
+    if (![signedBalanceBn, debtsBn].every(group => group.length === dbrUsers.length && group.every(BigNumber.isBigNumber))) {
+      throw new Error('Incomplete DBR user balances');
+    }
 
-    const lpsDbrBalance = getBnToNumber(triDbrLpBalancesBn[0].add(dbrDolaLpBn[0]).add(triDbrLpBalances2Bn[0].add(uniswapV4PoolManagerBalanceBn[0])));
+    const circSupply = parseFloat((await getCacheFromRedis(dbrCircSupplyCacheKey, false)) || '0');
+
+    const lpsDbrBalance = getBnToNumber(sumDbrReserves(reserves));
 
     const activeDbrHolders = signedBalanceBn.map((bn, i) => {
       const signedBalance = getBnToNumber(bn);

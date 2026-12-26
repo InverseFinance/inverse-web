@@ -1,3 +1,5 @@
+import aero from '@app/config/aero.js';
+import { getClPositionAmounts } from '@app/util/aero-liquidity';
 import { BigNumber, Contract } from 'ethers'
 import 'source-map-support'
 import { CTOKEN_ABI, VE_NFT_ABI } from '@app/config/abis'
@@ -33,7 +35,7 @@ const ANCHOR_RESERVES_TO_CHECK = [
 // Aero (unified Aerodrome & Velodrome protocol) DOLA-USDC concentrated liquidity pool on mainnet, its gauge and positions nft
 const AERO_DOLA_USDC_POOL = '0x8751b7494B206c73A49BA034225EF36466569545';
 const AERO_DOLA_USDC_GAUGE = '0x6dc4417b7Ff0dE51aa106bB33B854A9980a6dFC1';
-const AERO_CL_POSITIONS_NFT = '0x4857DB576eE0e45F10525eC59527BfD10beeC60b';
+const AERO_CL_POSITIONS_NFT = aero.nft;
 
 // zerion does not price the SwanDAO token and its staked version (1:1), they are valued at the Curve SWAN/WETH pool price
 const SWAN = '0xd0a32f6d4850f9d6df7d4f8f84af1fcd3cf993cc';
@@ -46,15 +48,6 @@ const SWAN_VESTING_WALLETS = [
   { address: '0xe8a13530fcf9fF804F56eDB097C2631F9AF8ceF3', name: 'Monolith 2% fee' },
   { address: '0xf7863699e429F3E06A969328738E9e674ebF2742', name: 'deployer 10% allocation' },
 ];
-
-// token amounts of a concentrated liquidity position (uniswap v3 math)
-const getClPositionAmounts = (liquidity: BigNumber, tickLower: number, tickUpper: number, sqrtPriceX96: BigNumber) => {
-  const L = getBnToNumber(liquidity, 0);
-  const [sqrtA, sqrtB] = [tickLower, tickUpper].map(tick => Math.sqrt(1.0001 ** tick));
-  // current price bounded to the position range
-  const sqrtP = Math.min(Math.max(getBnToNumber(sqrtPriceX96, 0) / 2 ** 96, sqrtA), sqrtB);
-  return [L * (sqrtB - sqrtP) / (sqrtP * sqrtB), L * (sqrtP - sqrtA)];
-}
 
 // the account positions in the Aero DOLA-USDC pool, staked in the gauge or not
 const getAeroDolaUsdcPositions = async (account: string, provider: BaseProvider): Promise<{ id: string, dolaAmount: number, usdcAmount: number }[]> => {

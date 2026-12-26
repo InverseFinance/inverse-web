@@ -10,7 +10,8 @@ export default async function handler(req, res) {
         res.status(400).json({ msg: 'invalid request' });
         return;
     }
-    const cacheKey = `liquidity-history-aggregated${chainId ? '-c'+chainId+'-' : ''}-${isExlcudeCurrent ? '-exclude-current' : ''}v1.0.2`
+    const revision = await getCacheFromRedis('liquidity-history-revision', false);
+    const cacheKey = `liquidity-history-aggregated${chainId ? '-c'+chainId+'-' : ''}-${isExlcudeCurrent ? '-exclude-current' : ''}v1.0.2-aero-${revision || 0}`
 
     try {
         res.setHeader('Cache-Control', `public, max-age=${cacheDuration}`);

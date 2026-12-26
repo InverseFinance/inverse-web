@@ -8,8 +8,16 @@ export default async function handler(req, res) {
   else if (req.headers.authorization !== `Bearer ${process.env.API_SECRET_KEY}`) return res.status(401).json({ success: false });
 
   try {
-    const liquidityData = await (await fetch('https://www.inverse.finance/api/transparency/liquidity'))?.json();
+    const response = await fetch('https://www.inverse.finance/api/transparency/liquidity');
+    if (!response.ok) throw new Error('Liquidity fetch failed');
+    const liquidityData = await response.json();
     const now = Date.now();
+    if (!liquidityData?.aeroBlock || !liquidityData.liquidity?.length ||
+        !(Math.abs(now - liquidityData.timestamp) < 15 * 60_000)) {
+      throw new Error('Missing or stale liquidity data');
+    }
+    const history = await getCacheFromRedis('liquidity-history', false, 0, true);
+    if (!Array.isArray(history?.entries)) throw new Error('Cannot read liquidity history');
     const utcDate = timestampToUTC(now);
 
     await redisSetWithTimestamp(`liquidity-snapshot-${utcDate}`, {
@@ -17,7 +25,6 @@ export default async function handler(req, res) {
       ...liquidityData,
     });
 
-    const history = await getCacheFromRedis(`liquidity-history`, false, 0, true) || { entries: [] };
     history.entries = history.entries.concat(liquidityData);
 
     await redisSetWithTimestamp(`liquidity-history`, {
@@ -35,6 +42,6 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     console.error(err);
-    res.status(200).json({ success: false })
+    res.status(503).json({ success: false })
   }
 }

@@ -2236,8 +2236,8 @@ const chainTokens = {
         chainTokenAddresses["1"].DOLA, chainTokenAddresses["1"].DBR, chainTokenAddresses["1"].INV
       ],
       protocolImage: PROTOCOL_IMAGES.CRV,
-      link: 'https://www.curve.finance/dex/ethereum/pools/factory-tricrypto-81/deposit',
-      defillamaPoolId: '168a12f8-56b3-47e6-86d6-9de16bcb45ec',
+      link: 'https://etherscan.io/address/' + chainTokenAddresses["1"].DBRTRICRYPTO2,
+      ignoreDefillamaLiquidity: true,
       // deduce: [chainTokenAddresses["1"].DBRTRICRYPTOCVX],
     },
     [chainTokenAddresses["1"].DBRTRICRYPTOCVX]: {
@@ -3767,7 +3767,7 @@ export const CHAIN_TOKEN_ADDRESSES = chainTokenAddresses;
 
 export const PROTOCOL_LINKS = {
   "VELO": (lp: Token) => 'https://velodrome.finance/liquidity/manage?address='+lp?.address?.toLowerCase(),
-  "AERO": (lp: Token) => `https://aerodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
+  "AERO": (lp: Token) => lp.link || `https://aerodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
   "VELOV2": (lp: Token) => `https://velodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
   "THENA": (lp: Token) => 'https://thena.fi/liquidity',
   "AURA": (lp: Token) => 'https://app.aura.finance',
