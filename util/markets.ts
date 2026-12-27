@@ -719,6 +719,8 @@ export const getSymbolFromUnderlyingTokens = (chainId: string | number, underlyi
 }
 
 const poolsToExclude = [
+    // retired TriDBR pool
+    '168a12f8-56b3-47e6-86d6-9de16bcb45ec',
     // dola-inv aura mainnet
     '8ef7e85e-d27a-4471-87db-18b6cc7dddc4',
 ];

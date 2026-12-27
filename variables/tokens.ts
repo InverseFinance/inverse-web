@@ -1,4 +1,4 @@
-import { HAS_REWARD_TOKEN, JDOLA_AUCTION_ADDRESS, SINV_ADDRESS } from '@app/config/constants';
+import { AERO_DBR_POOL, HAS_REWARD_TOKEN, JDOLA_AUCTION_ADDRESS, SINV_ADDRESS } from '@app/config/constants';
 import { Token, TokenList } from '@app/types';
 import { isAddress } from 'ethers/lib/utils';
 import { PROTOCOLS_BY_IMG, PROTOCOL_IMAGES, TOKEN_IMAGES } from './images';
@@ -54,6 +54,8 @@ const chainTokenAddresses = {
     DOLAWETHULP: '0xecfbe9b182f6477a93065c1c11271232147838e5',
     DOLA3POOLCRV: '0xAA5A67c256e27A5d80712c51971408db3370927D',
     DOLAUSDCUNIV3: '0x7c082BF85e01f9bB343dbb460A14e51F67C58cFB',
+    AERODOLADBR: AERO_DBR_POOL,
+    AEROINVDOLA: '0x7C02F65D82C201468e3A2379d448A9E418072Ed9',
     DOLADBRUNIV3: '0x6a279e847965ba5dDc0AbFE8d669642F73334A2C',
     THREECRV: '0x6c3F90f043a72FA612cbac8115EE7e52BDe6E490',
     FLOKI: '0xcf0c122c6b73ff809c693db761e7baebe62b6a2e',
@@ -819,6 +821,34 @@ const chainTokens = {
         chainTokenAddresses["1"].DOLA, chainTokenAddresses["1"].USDC
       ],
       protocolImage: PROTOCOL_IMAGES.UNIV3,
+    },
+    [chainTokenAddresses["1"].AERODOLADBR]: {
+      address: chainTokenAddresses["1"].AERODOLADBR,
+      name: 'DOLA-DBR LP',
+      symbol: 'DOLA-DBR CL50',
+      image: TOKEN_IMAGES.DOLA,
+      decimals: 18,
+      isLP: true,
+      isUniV3: true,
+      pairs: [
+        chainTokenAddresses["1"].DOLA, chainTokenAddresses["1"].DBR
+      ],
+      protocolImage: PROTOCOL_IMAGES.AERO,
+      defillamaPoolId: '7014a6d0-4bdb-5643-83b3-310d67ca8cc4',
+    },
+    [chainTokenAddresses["1"].AEROINVDOLA]: {
+      address: chainTokenAddresses["1"].AEROINVDOLA,
+      name: 'INV-DOLA LP',
+      symbol: 'INV-DOLA CL50',
+      image: TOKEN_IMAGES.DOLA,
+      decimals: 18,
+      isLP: true,
+      isUniV3: true,
+      pairs: [
+        chainTokenAddresses["1"].INV, chainTokenAddresses["1"].DOLA
+      ],
+      protocolImage: PROTOCOL_IMAGES.AERO,
+      defillamaPoolId: '954536c8-3e50-5a24-b876-ad63bab02e0c',
     },
     [chainTokenAddresses["1"].DOLADBRUNIV3]: {
       address: chainTokenAddresses["1"].DOLADBRUNIV3,
@@ -2237,7 +2267,7 @@ const chainTokens = {
       ],
       protocolImage: PROTOCOL_IMAGES.CRV,
       link: 'https://www.curve.finance/dex/ethereum/pools/factory-tricrypto-81/deposit',
-      defillamaPoolId: '168a12f8-56b3-47e6-86d6-9de16bcb45ec',
+      ignoreDefillamaLiquidity: true,
       // deduce: [chainTokenAddresses["1"].DBRTRICRYPTOCVX],
     },
     [chainTokenAddresses["1"].DBRTRICRYPTOCVX]: {
@@ -3767,7 +3797,7 @@ export const CHAIN_TOKEN_ADDRESSES = chainTokenAddresses;
 
 export const PROTOCOL_LINKS = {
   "VELO": (lp: Token) => 'https://velodrome.finance/liquidity/manage?address='+lp?.address?.toLowerCase(),
-  "AERO": (lp: Token) => `https://aerodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
+  "AERO": (lp: Token) => lp.isUniV3 ? `https://app.aero.xyz/pools/1-${lp.address}` : `https://aerodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
   "VELOV2": (lp: Token) => `https://velodrome.finance/deposit?token0=${lp.pairs[0].toLowerCase()}&token1=${lp.pairs[1].toLowerCase()}&stable=true`,
   "THENA": (lp: Token) => 'https://thena.fi/liquidity',
   "AURA": (lp: Token) => 'https://app.aura.finance',

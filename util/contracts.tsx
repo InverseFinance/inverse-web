@@ -29,6 +29,7 @@ import { JsonRpcProvider } from '@ethersproject/providers';
 import { CHAIN_TOKENS } from '@app/variables/tokens'
 import { getBnToNumber } from './markets'
 import { BigNumber, BigNumberish } from 'ethers'
+import { BURN_ADDRESS } from '@app/config/constants'
 import { PROTOCOL_IMAGES } from '@app/variables/images'
 import { getGroupedMulticallOutputs, getMulticallOutput } from './multicall'
 
@@ -724,6 +725,43 @@ export const debtRepay = (
 ) => {
   const contract = new Contract(DEBT_CONVERTER, DEBT_CONVERTER_ABI, signer);
   return contract.repayment(dolaAmount);
+}
+
+// token amounts of a concentrated liquidity position (uniswap v3 math)
+export const getClPositionAmounts = (liquidity: BigNumber, tickLower: number, tickUpper: number, sqrtPriceX96: BigNumber) => {
+  const L = getBnToNumber(liquidity, 0);
+  const [sqrtA, sqrtB] = [tickLower, tickUpper].map(tick => Math.sqrt(1.0001 ** tick));
+  // current price bounded to the position range
+  const sqrtP = Math.min(Math.max(getBnToNumber(sqrtPriceX96, 0) / 2 ** 96, sqrtA), sqrtB);
+  return [L * (sqrtB - sqrtP) / (sqrtP * sqrtB), L * (sqrtP - sqrtA)];
+}
+
+// Aero positions held by the account or staked in the supplied gauges
+export const getAeroPositionsOf = async (account: string, provider: BaseProvider, pools: { address: string, gauge: string }[], block: number) => {
+  const nft = new Contract('0x4857DB576eE0e45F10525eC59527BfD10beeC60b', [
+    'function balanceOf(address) view returns (uint256)',
+    'function tokenOfOwnerByIndex(address, uint256) view returns (uint256)',
+    'function positions(uint256) view returns (uint96 nonce, address operator, address token0, address token1, int24 tickSpacing, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)',
+  ], provider);
+  const [[nbUnstaked], slots, stakedIds] = await getGroupedMulticallOutputs([
+    [{ contract: nft, functionName: 'balanceOf', params: [account] }],
+    pools.map(({ address }) => ({
+      contract: new Contract(address, ['function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16, uint16, uint16, bool)'], provider),
+      functionName: 'slot0',
+    })),
+    pools.filter(p => p.gauge !== BURN_ADDRESS).map(({ gauge }) => ({
+      contract: new Contract(gauge, ['function stakedValues(address) view returns (uint256[])'], provider),
+      functionName: 'stakedValues', params: [account],
+    })),
+  ], 1, block, provider, true);
+  const unstakedIds = nbUnstaked.gt(0) ? await getMulticallOutput(
+    [...Array(nbUnstaked.toNumber()).keys()].map(i => ({ contract: nft, functionName: 'tokenOfOwnerByIndex', params: [account, i] })),
+    1, block, provider, true,
+  ) : [];
+  const ids: BigNumber[] = [...stakedIds.flat(), ...unstakedIds];
+  const positions: any[] = ids.length ? await getMulticallOutput(ids.map(id => ({ contract: nft, functionName: 'positions', params: [id] })), 1, block, provider, true) : [];
+  if (positions.some(p => !p)) throw new Error('Missing Aero position');
+  return { slots, positions: positions.map((p, i) => ({ ...p, id: ids[i].toString() })) };
 }
 
 export const getUniV3PositionsOf = async (signer: Provider | JsonRpcSigner, liqProvider: string) => {

@@ -5,7 +5,8 @@ import { capitalize } from "@app/util/misc";
 import { fetcher30sectimeout, fetcher60sectimeout } from "@app/util/web3";
 import { dolaStakingCacheKey } from "../dola-staking";
 import { isAddress } from "ethers/lib/utils";
-import { ONE_DAY_MS, SERVER_BASE_URL } from "@app/config/constants";
+import { getMulticallOutput } from "@app/util/multicall";
+import { AERO_DBR_POOL, ONE_DAY_MS, SERVER_BASE_URL } from "@app/config/constants";
 import { Contract } from "ethers";
 import { getProvider } from "@app/util/providers";
 import { DBR_ABI } from "@app/config/abis";
@@ -48,9 +49,7 @@ export default async (req, res) => {
             dolaStakingData,
             replenishmentsEvolutionData,
             dbrCirculatingSupply,
-            dbrTriPoolBalanceBn,
-            dbrTriPoolBalance2Bn,
-            uniswapV4PoolManagerBalanceBn,
+            [dbrTriPoolBalanceBn, dbrTriPoolBalance2Bn, uniswapV4PoolManagerBalanceBn, dbrDolaLpBn],
             dbrPriceData,
             aaveRes,
             jrDolaRateBn,
@@ -60,9 +59,12 @@ export default async (req, res) => {
             getCacheFromRedis(dolaStakingCacheKey, false),
             getCacheFromRedis(dbrReplenishmentsEvolutionCacheKey, false, 0, true),
             getCacheFromRedis(dbrCircSupplyCacheKey, false),
-            dbrContract.balanceOf('0xC7DE47b9Ca2Fc753D6a2F167D8b3e19c6D18b19a'),
-            dbrContract.balanceOf('0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d'),
-            dbrContract.balanceOf('0x000000000004444c5dc75cB358380D2e3dE08A90'),
+            getMulticallOutput([
+                '0xC7DE47b9Ca2Fc753D6a2F167D8b3e19c6D18b19a',
+                '0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d',
+                '0x000000000004444c5dc75cB358380D2e3dE08A90',
+                AERO_DBR_POOL,
+            ].map(address => ({ contract: dbrContract, functionName: 'balanceOf', params: [address] })), 1, undefined, provider, true),
             getDbrPrice(provider),
             fetch("https://api.v3.aave.com/graphql", {
                 "headers": {
@@ -109,7 +111,7 @@ export default async (req, res) => {
 
         const jrDolaRate = getBnToNumber(jrDolaRateBn);
 
-        let csvData = `DOLA bad debt:,${currentDolaBadDebt},FiRM borrows:,${totalBorrowsOnFirm},DSA DOLA bal:,${dolaStakingData.dsaTotalSupply},DSA dbrYearlyEarnings:,${dolaStakingData.dsaYearlyDbrEarnings},DBR replenishments (30d):,${dbrReplenished30d},DBR balance in LPs:,${getBnToNumber(dbrTriPoolBalanceBn.add(dbrTriPoolBalance2Bn.add(uniswapV4PoolManagerBalanceBn))).toFixed(0)},DBR circ supply:,${Number(dbrCirculatingSupply).toFixed(0)},DBR price (in dola):,${Number(dbrPrice).toFixed(4)},Aave USDC 7d avg borrow APR:,${Number(aave7dAvgRate).toFixed(2)},jrDOLA yearly rewards:,${jrDolaRate}\n`;
+        let csvData = `DOLA bad debt:,${currentDolaBadDebt},FiRM borrows:,${totalBorrowsOnFirm},DSA DOLA bal:,${dolaStakingData.dsaTotalSupply},DSA dbrYearlyEarnings:,${dolaStakingData.dsaYearlyDbrEarnings},DBR replenishments (30d):,${dbrReplenished30d},DBR balance in LPs:,${getBnToNumber(dbrTriPoolBalanceBn.add(dbrDolaLpBn).add(dbrTriPoolBalance2Bn.add(uniswapV4PoolManagerBalanceBn))).toFixed(0)},DBR circ supply:,${Number(dbrCirculatingSupply).toFixed(0)},DBR price (in dola):,${Number(dbrPrice).toFixed(4)},Aave USDC 7d avg borrow APR:,${Number(aave7dAvgRate).toFixed(2)},jrDOLA yearly rewards:,${jrDolaRate}\n`;
         csvData += `Liquidity Cache:,~5min,Liquidity timestamp:,${liquidityData.timestamp},Bad debt timestamp:,${badDebtData.timestamp}, DSA timestamp:,${dolaStakingData.timestamp},\n`;
         csvData += `LP,Fed or Project,Fed Supply,RootLP DOLA balance,Pairing Depth ($ or amount),Fed PoL\n`;
         feds.forEach((lp) => {

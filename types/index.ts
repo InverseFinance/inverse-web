@@ -56,6 +56,7 @@ export interface Token {
   twgAddress?: string
   deduce?: string[]
   defillamaPoolId?: string
+  ignoreDefillamaLiquidity?: boolean
 }
 
 export interface TokenWithBalance extends Token {

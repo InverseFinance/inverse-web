@@ -47,6 +47,8 @@ const poolLinks = {
     '2cb9f208-36e7-4505-be1c-9010c5d65317': 'https://ftm.curve.fi/factory/14/deposit',
     'a6aee229-3a38-47a1-a664-d142a4184ec9': 'https://curve.finance/factory/27/deposit',
     '0x73e02eaab68a41ea63bdae9dbd4b7678827b2352': 'https://v2.info.uniswap.org/pair/0x73e02eaab68a41ea63bdae9dbd4b7678827b2352',
+    '7014a6d0-4bdb-5643-83b3-310d67ca8cc4': 'https://app.aero.xyz/pools/1-0x602462247fF487FBf3E091f98D505F73a205e3A0',
+    '954536c8-3e50-5a24-b876-ad63bab02e0c': 'https://app.aero.xyz/pools/1-0x7C02F65D82C201468e3A2379d448A9E418072Ed9',
 }
 
 const projectLinks = {
@@ -403,7 +405,7 @@ export const OppysTop5 = ({
         contentProps={{ p: { base: '2', sm: '4' } }}
         label={title}
         description={'More infos on Liquidity Pools'}
-        href='https://docs.inverse.finance/inverse-finance/inverse-finance/other/providing-liquidity/dola-liquidity-pools'
+        href='https://docs.inverse.finance/inverse-finance/inverse-finance/yield-opportunities#providing-liquidity-to-dola-pools'
     >
         {
             isLoading ? <SkeletonBlob />

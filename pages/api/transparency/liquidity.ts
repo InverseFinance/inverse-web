@@ -8,12 +8,34 @@ import { Multisig, NetworkIds, Token } from '@app/types';
 import { getBnToNumber, getYieldOppys } from '@app/util/markets'
 import { CHAIN_TOKENS } from '@app/variables/tokens';
 import { fedOverviewCacheKey } from './fed-overview';
-import { getCurveNestedLpData, getLPBalances, getUniV3PositionsOf } from '@app/util/contracts';
+import { computeLPBalances, getAeroPositionsOf, getClPositionAmounts, getCurveNestedLpData, getLPBalances, getLPBalancesCalls, getUniV3PositionsOf } from '@app/util/contracts';
+import { getGroupedMulticallOutputs } from '@app/util/multicall';
 import { pricesCacheKey } from '../prices';
-import { PROTOCOLS_BY_IMG, PROTOCOL_DEFILLAMA_MAPPING } from '@app/variables/images';
+import { PROTOCOLS_BY_IMG, PROTOCOL_DEFILLAMA_MAPPING, PROTOCOL_IMAGES } from '@app/variables/images';
 import { NETWORKS_BY_CHAIN_ID } from '@app/config/networks';
 
 export const liquidityCacheKey = `liquidity-v1.2.94`;
+
+// The TWG owns CL50 positions across multiple ranges, including positions outside the current tick.
+const getAeroClPools = async (lps: Token[], account: string) => {
+    const provider = getProvider(NetworkIds.mainnet);
+    const block = await provider.getBlockNumber();
+    const [gauges, ...balances] = await getGroupedMulticallOutputs([
+        lps.map(lp => ({ contract: new Contract(lp.address, ['function gauge() view returns (address)'], provider), functionName: 'gauge' })),
+        ...lps.map(lp => getLPBalancesCalls(lp, provider)),
+    ], 1, block, provider, true);
+    const pools = lps.map((lp, i) => ({ address: lp.address, gauge: gauges[i] }));
+    const { positions, slots } = await getAeroPositionsOf(account, provider, pools, block);
+    return lps.map((lp, i) => {
+        const subBalances = computeLPBalances(lp, NetworkIds.mainnet, balances[i]);
+        if (subBalances.length !== 2 || !slots[i]) throw new Error('Missing Aero pool data');
+        const [token0, token1] = subBalances;
+        const amounts = positions
+            .filter(p => p.token0 === token0.address && p.token1 === token1.address && p.tickSpacing === 50 && p.liquidity.gt(0))
+            .map(p => getClPositionAmounts(p.liquidity, p.tickLower, p.tickUpper, slots[i].sqrtPriceX96));
+        return { address: lp.address, subBalances, amounts };
+    });
+}
 
 export default async function handler(req, res) {
     const { cacheFirst } = req.query;
@@ -60,9 +82,11 @@ export default async function handler(req, res) {
 
         const TWG = multisigsToShow.find(m => m.shortName === 'TWG')!;
 
-        const [univ3TWGpositions, yields] = await Promise.all([
+        const aeroLps = lps.filter(lp => lp.chainId === NetworkIds.mainnet && lp.isUniV3 && lp.protocolImage === PROTOCOL_IMAGES.AERO);
+        const [univ3TWGpositions, yields, aeroPools] = await Promise.all([
             getUniV3PositionsOf(getProvider('1'), TWG.address),
             getYieldOppys(),
+            getAeroClPools(aeroLps, TWG.address),
         ]);
 
         const chainTWG: { [key: string]: Multisig } = {
@@ -103,7 +127,8 @@ export default async function handler(req, res) {
             const provider = getProvider(lp.chainId);
 
             const protocol = PROTOCOLS_BY_IMG[lp.protocolImage];
-            const defiLlamaProjectName = PROTOCOL_DEFILLAMA_MAPPING[protocol];
+            const aeroPool = aeroPools.find(pool => lp.chainId === NetworkIds.mainnet && pool.address === lp.address);
+            const defiLlamaProjectName = aeroPool ? 'aero-slipstream' : PROTOCOL_DEFILLAMA_MAPPING[protocol];
             const lpName = lp.symbol.replace(/(-LP|-SLP|-AURA| [a-zA-Z0-9]*lp)/ig, '').replace(/-ETH/ig, '-WETH');
             const balancerPoolAd = lp.balancerInfos?.poolId?.substring(0, 42)?.toLowerCase();
 
@@ -115,7 +140,7 @@ export default async function handler(req, res) {
                     && (y.underlyingTokens?.length > 0 ? y.underlyingTokens.join(',').toLowerCase() === lp.pairs?.filter(pa => pa.toLowerCase() !== balancerPoolAd).join(',').toLowerCase() : y.symbol === lpName)))
             });
 
-            const subBalances = fedPol?.subBalances || (await getLPBalances(lp, lp.chainId, provider));
+            const subBalances = fedPol?.subBalances || aeroPool?.subBalances || (await getLPBalances(lp, lp.chainId, provider));
             const isDolaMain = lp.symbol.includes('DOLA');
             const isSDolaMain = lp.symbol.toUpperCase().includes('SDOLA') && !/(^DOLA|.*-DOLA.*)/i.test(lp.symbol);
             const virtualTotalSupply = subBalances.reduce((prev, curr) => prev + curr.balance, 0);
@@ -137,7 +162,15 @@ export default async function handler(req, res) {
             const dolaPerc = dolaFraxBpCase?.tvl ? (dolaWorth / dolaFraxBpCase?.tvl) : (dolaWorth / srcTvl);
             let ownedAmount = 0;
             const owned: { [key: string]: number } = {};
-            if (!fedPolData) {
+            if (aeroPool) {
+                owned.twg = aeroPool.subBalances.reduce((total, token, i) => {
+                    const amount = aeroPool.amounts.reduce((sum, amounts) => sum + amounts[i], 0) / 10 ** token.decimals;
+                    const price = prices[token.coingeckoId || token.symbol];
+                    if (!(price > 0)) throw new Error('Missing price for ' + token.symbol);
+                    return total + amount * price;
+                }, 0);
+                ownedAmount = owned.twg;
+            } else if (!fedPolData) {
                 const contract = new Contract(lp.lpBalanceContract || lp.address, ERC20_ABI, provider);
                 if (lp.isCrvLP && !!lp.poolAddress) {
                     const [lpBal, lpSupply] = await Promise.all([
