@@ -1,5 +1,3 @@
-import aero from '@app/config/aero.js';
-import { readAeroLiquidity } from '@app/util/aero-liquidity';
 import { Contract } from 'ethers'
 import 'source-map-support'
 import { ERC20_ABI } from '@app/config/abis'
@@ -10,12 +8,34 @@ import { Multisig, NetworkIds, Token } from '@app/types';
 import { getBnToNumber, getYieldOppys } from '@app/util/markets'
 import { CHAIN_TOKENS } from '@app/variables/tokens';
 import { fedOverviewCacheKey } from './fed-overview';
-import { getCurveNestedLpData, getLPBalances, getUniV3PositionsOf } from '@app/util/contracts';
+import { computeLPBalances, getAeroPositionsOf, getClPositionAmounts, getCurveNestedLpData, getLPBalances, getLPBalancesCalls, getUniV3PositionsOf } from '@app/util/contracts';
+import { getGroupedMulticallOutputs } from '@app/util/multicall';
 import { pricesCacheKey } from '../prices';
-import { PROTOCOLS_BY_IMG, PROTOCOL_DEFILLAMA_MAPPING } from '@app/variables/images';
+import { PROTOCOLS_BY_IMG, PROTOCOL_DEFILLAMA_MAPPING, PROTOCOL_IMAGES } from '@app/variables/images';
 import { NETWORKS_BY_CHAIN_ID } from '@app/config/networks';
 
 export const liquidityCacheKey = `liquidity-v1.2.94`;
+
+// The TWG owns CL50 positions across multiple ranges, including positions outside the current tick.
+const getAeroClPools = async (lps: Token[], account: string) => {
+    const provider = getProvider(NetworkIds.mainnet);
+    const block = await provider.getBlockNumber();
+    const [gauges, ...balances] = await getGroupedMulticallOutputs([
+        lps.map(lp => ({ contract: new Contract(lp.address, ['function gauge() view returns (address)'], provider), functionName: 'gauge' })),
+        ...lps.map(lp => getLPBalancesCalls(lp, provider)),
+    ], 1, block, provider, true);
+    const pools = lps.map((lp, i) => ({ address: lp.address, gauge: gauges[i] }));
+    const { positions, slots } = await getAeroPositionsOf(account, provider, pools, block);
+    return lps.map((lp, i) => {
+        const subBalances = computeLPBalances(lp, NetworkIds.mainnet, balances[i]);
+        if (subBalances.length !== 2 || !slots[i]) throw new Error('Missing Aero pool data');
+        const [token0, token1] = subBalances;
+        const amounts = positions
+            .filter(p => p.token0 === token0.address && p.token1 === token1.address && p.tickSpacing === 50 && p.liquidity.gt(0))
+            .map(p => getClPositionAmounts(p.liquidity, p.tickLower, p.tickUpper, slots[i].sqrtPriceX96));
+        return { address: lp.address, subBalances, amounts };
+    });
+}
 
 export default async function handler(req, res) {
     const { cacheFirst } = req.query;
@@ -24,7 +44,7 @@ export default async function handler(req, res) {
         const cacheDuration = 180;
         res.setHeader('Cache-Control', `public, max-age=${cacheDuration}`);
         const { data: cachedData, isValid } = await getCacheFromRedisAsObj(liquidityCacheKey, cacheFirst !== 'true', cacheDuration);
-        if (isValid && cachedData?.aeroBlock) {
+        if (isValid && cachedData) {
             res.status(200).json(cachedData);
             return
         }
@@ -62,13 +82,12 @@ export default async function handler(req, res) {
 
         const TWG = multisigsToShow.find(m => m.shortName === 'TWG')!;
 
-        const mainnet = getProvider('1');
-        const [univ3TWGpositions, yields, block] = await Promise.all([
-            getUniV3PositionsOf(mainnet, TWG.address),
+        const aeroLps = lps.filter(lp => lp.chainId === NetworkIds.mainnet && lp.isUniV3 && lp.protocolImage === PROTOCOL_IMAGES.AERO);
+        const [univ3TWGpositions, yields, aeroPools] = await Promise.all([
+            getUniV3PositionsOf(getProvider('1'), TWG.address),
             getYieldOppys(),
-            mainnet.getBlockNumber(),
+            getAeroClPools(aeroLps, TWG.address),
         ]);
-        const aeroData = await readAeroLiquidity(mainnet, block, yields);
 
         const chainTWG: { [key: string]: Multisig } = {
             [NetworkIds.mainnet]: TWG,
@@ -90,12 +109,6 @@ export default async function handler(req, res) {
         const lpsToSkipCalc = ['0x6a279e847965ba5dDc0AbFE8d669642F73334A2C', '0x20BB4a325924917E3336753BA5350a84F70f392e', '0x57a2c7925bAA1894a939f9f6721Ea33F2EcFD0e2', '0xc7C1B907BCD3194C0D9bFA2125251af98BdDAfbb', '0x0404d05F3992347d2f0dC3a97bdd147D77C85c1c', '0xA36d3799eA28f4B75653EBF9D91DDA4519578086', '0x445494F823f3483ee62d854eBc9f58d5B9972A25', '0x0995a508dF9606f1C6D512a2d6BA875Cf3cE94C3', '0xbCe40f1840A449cAAaF374Df0A1fEe1e212784CB', '0x08c0833AF1331831759b8e0BFeF1BC5738436325', '0x1Fc80CfCF5B345b904A0fB36d4222196Ed9eB8a5', '0x342D24F2a3233F7Ac8A7347fA239187BFd186066', '0xfb5137Aa9e079DB4b7C2929229caf503d0f6DA96', '0xcC2EFb8bEdB6eD69ADeE0c3762470c38D4730C50', '0xe5F625e8f4D2A038AE9583Da254945285E5a77a4', '0x6949145469362F9eeaB3c96Ea41b51D9B4cC2b21', '0x9a2d1b49b7c8783E37780AcE4ffA3416Eea64357', '0x5a473b418193C6a3967aF0913135534B7b3B23E9', '0x92104a7BeC32297DdD022A8f242bf498d0470876', '0x052f7890E50fb5b921BCAb3B10B79a58A3B9d40f', '0x8806e6B5F57C780180827E77115794d9C8100Cb7', '0xAc7025Dec5E216025C76414f6ac1976227c20Ff0', '0x394DeB5c87e1df9aa7400e99F5cd27a0cD0A64f2', '0x8B0630Cb57d8E63444E97C19a2e82Bb1988399e2', '0x72b11596523B35b2ACac5A33915b6297f5e942Ac', '0x896ffE2cd28Ba13ddDa98103a3B66E82bb36BeE3', '0x867dFdb75786c58f6fDf64d955EA2524A147a98C', '0xb701382d647C0EB171D33b8F30B1DF2214F9Bba4'];
 
         const getPol = async (lp: Token & { chainId: string }) => {
-            if (lp.address === aero.tri && lp.chainId === NetworkIds.mainnet) {
-                return {
-                    ...lp, ...aeroData.tri, lpName: 'INV-DBR-DOLA-bis', protocol: 'CRV',
-                    project: 'curve-dex', networkName: 'Ethereum', isFed: false,
-                };
-            }
             const isSkippCalc = lpsToSkipCalc.includes(lp.address);
             if (isSkippCalc) {
                 return cachedData?.liquidity?.find(l => l.address === lp.address);
@@ -114,7 +127,8 @@ export default async function handler(req, res) {
             const provider = getProvider(lp.chainId);
 
             const protocol = PROTOCOLS_BY_IMG[lp.protocolImage];
-            const defiLlamaProjectName = PROTOCOL_DEFILLAMA_MAPPING[protocol];
+            const aeroPool = aeroPools.find(pool => lp.chainId === NetworkIds.mainnet && pool.address === lp.address);
+            const defiLlamaProjectName = aeroPool ? 'aero-slipstream' : PROTOCOL_DEFILLAMA_MAPPING[protocol];
             const lpName = lp.symbol.replace(/(-LP|-SLP|-AURA| [a-zA-Z0-9]*lp)/ig, '').replace(/-ETH/ig, '-WETH');
             const balancerPoolAd = lp.balancerInfos?.poolId?.substring(0, 42)?.toLowerCase();
 
@@ -126,7 +140,7 @@ export default async function handler(req, res) {
                     && (y.underlyingTokens?.length > 0 ? y.underlyingTokens.join(',').toLowerCase() === lp.pairs?.filter(pa => pa.toLowerCase() !== balancerPoolAd).join(',').toLowerCase() : y.symbol === lpName)))
             });
 
-            const subBalances = fedPol?.subBalances || (await getLPBalances(lp, lp.chainId, provider));
+            const subBalances = fedPol?.subBalances || aeroPool?.subBalances || (await getLPBalances(lp, lp.chainId, provider));
             const isDolaMain = lp.symbol.includes('DOLA');
             const isSDolaMain = lp.symbol.toUpperCase().includes('SDOLA') && !/(^DOLA|.*-DOLA.*)/i.test(lp.symbol);
             const virtualTotalSupply = subBalances.reduce((prev, curr) => prev + curr.balance, 0);
@@ -148,7 +162,15 @@ export default async function handler(req, res) {
             const dolaPerc = dolaFraxBpCase?.tvl ? (dolaWorth / dolaFraxBpCase?.tvl) : (dolaWorth / srcTvl);
             let ownedAmount = 0;
             const owned: { [key: string]: number } = {};
-            if (!fedPolData) {
+            if (aeroPool) {
+                owned.twg = aeroPool.subBalances.reduce((total, token, i) => {
+                    const amount = aeroPool.amounts.reduce((sum, amounts) => sum + amounts[i], 0) / 10 ** token.decimals;
+                    const price = prices[token.coingeckoId || token.symbol];
+                    if (!(price > 0)) throw new Error('Missing price for ' + token.symbol);
+                    return total + amount * price;
+                }, 0);
+                ownedAmount = owned.twg;
+            } else if (!fedPolData) {
                 const contract = new Contract(lp.lpBalanceContract || lp.address, ERC20_ABI, provider);
                 if (lp.isCrvLP && !!lp.poolAddress) {
                     const [lpBal, lpSupply] = await Promise.all([
@@ -215,8 +237,7 @@ export default async function handler(req, res) {
         }
 
         const liquidity = (await Promise.all([
-            ...lps.map(lp => getPol(lp)),
-            ...aeroData.rows,
+            ...lps.map(lp => getPol(lp))
         ])).filter(d => !!d && d.tvl > 1);
 
         // readjust dola balances of child pools
@@ -236,7 +257,6 @@ export default async function handler(req, res) {
             });
         const resultData = {
             timestamp: (+(new Date()) - 1000),
-            aeroBlock: aeroData.block,
             liquidity,
             firmBorrows: fedPols.filter(d => d.isFirm).reduce((prev, curr) => prev + (curr.borrows || 0), 0),
         }
@@ -248,14 +268,13 @@ export default async function handler(req, res) {
         // if an error occured, try to return last cached results
         try {
             const cache = await getCacheFromRedis(liquidityCacheKey, false);
-            if (cache?.aeroBlock) {
+            if (cache) {
                 console.log('Api call failed, returning last cache found');
-                return res.status(200).json(cache);
+                res.status(200).json(cache);
             }
         } catch (e) {
             console.error(e);
+            return res.status(500);
         }
-        res.setHeader('Cache-Control', 'no-store');
-        return res.status(503).json({ error: 'Liquidity data unavailable' });
     }
 }

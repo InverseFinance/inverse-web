@@ -1,5 +1,3 @@
-import aero from '@app/config/aero.js';
-import { getClPositionAmounts } from '@app/util/aero-liquidity';
 import { BigNumber, Contract } from 'ethers'
 import 'source-map-support'
 import { CTOKEN_ABI, VE_NFT_ABI } from '@app/config/abis'
@@ -11,7 +9,8 @@ import { getBnToNumber } from '@app/util/markets'
 import { CHAIN_TOKENS, CHAIN_TOKEN_ADDRESSES } from '@app/variables/tokens';
 import { isAddress } from 'ethers/lib/utils';
 import { BaseProvider } from '@ethersproject/providers';
-import { getGroupedMulticallOutputs, getMulticallOutput } from '@app/util/multicall';
+import { getGroupedMulticallOutputs } from '@app/util/multicall';
+import { getAeroPositionsOf, getClPositionAmounts } from '@app/util/contracts';
 import { getZerionWalletsFunds } from '@app/util/zerion';
 import { timestampToUTC } from '@app/util/misc';
 import { PROTOCOL_IMAGES, TOKEN_IMAGES } from '@app/variables/images';
@@ -32,10 +31,9 @@ const ANCHOR_RESERVES_TO_CHECK = [
   '0xde2af899040536884e062D3a334F2dD36F34b4a4',
 ];
 
-// Aero (unified Aerodrome & Velodrome protocol) DOLA-USDC concentrated liquidity pool on mainnet, its gauge and positions nft
+// Aero (unified Aerodrome & Velodrome protocol) DOLA-USDC concentrated liquidity pool on mainnet and its gauge
 const AERO_DOLA_USDC_POOL = '0x8751b7494B206c73A49BA034225EF36466569545';
 const AERO_DOLA_USDC_GAUGE = '0x6dc4417b7Ff0dE51aa106bB33B854A9980a6dFC1';
-const AERO_CL_POSITIONS_NFT = aero.nft;
 
 // zerion does not price the SwanDAO token and its staked version (1:1), they are valued at the Curve SWAN/WETH pool price
 const SWAN = '0xd0a32f6d4850f9d6df7d4f8f84af1fcd3cf993cc';
@@ -51,31 +49,12 @@ const SWAN_VESTING_WALLETS = [
 
 // the account positions in the Aero DOLA-USDC pool, staked in the gauge or not
 const getAeroDolaUsdcPositions = async (account: string, provider: BaseProvider): Promise<{ id: string, dolaAmount: number, usdcAmount: number }[]> => {
-  const nft = new Contract(AERO_CL_POSITIONS_NFT, [
-    'function balanceOf(address) view returns (uint256)',
-    'function tokenOfOwnerByIndex(address, uint256) view returns (uint256)',
-    'function positions(uint256) view returns (uint96 nonce, address operator, address token0, address token1, int24 tickSpacing, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)',
-  ], provider);
-  const gauge = new Contract(AERO_DOLA_USDC_GAUGE, ['function stakedValues(address) view returns (uint256[])'], provider);
-  const pool = new Contract(AERO_DOLA_USDC_POOL, ['function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16, uint16, uint16, bool)'], provider);
-  const [stakedIds, nbUnstaked, slot0] = await getMulticallOutput([
-    { contract: gauge, functionName: 'stakedValues', params: [account] },
-    { contract: nft, functionName: 'balanceOf', params: [account] },
-    { contract: pool, functionName: 'slot0' },
-  ], 1, undefined, provider);
-  const unstakedIds = nbUnstaked.gt(0) ? await getMulticallOutput(
-    [...Array(nbUnstaked.toNumber()).keys()].map(i => ({ contract: nft, functionName: 'tokenOfOwnerByIndex', params: [account, i] })),
-    1, undefined, provider,
-  ) : [];
-  const ids: BigNumber[] = [...stakedIds, ...unstakedIds];
-  if (!ids.length) {
-    return [];
-  }
-  const positions: any[] = await getMulticallOutput(ids.map(id => ({ contract: nft, functionName: 'positions', params: [id] })), 1, undefined, provider);
+  const { positions, slots: [slot0] } = await getAeroPositionsOf(account, provider, [
+    { address: AERO_DOLA_USDC_POOL, gauge: AERO_DOLA_USDC_GAUGE },
+  ], await provider.getBlockNumber());
   const [dola, usdc] = [CHAIN_TOKEN_ADDRESSES[NetworkIds.mainnet].DOLA, CHAIN_TOKEN_ADDRESSES[NetworkIds.mainnet].USDC]
     .map(address => CHAIN_TOKENS[NetworkIds.mainnet][address]);
   return positions
-    .map((p, i) => ({ ...p, id: ids[i].toString() }))
     // the unstaked nfts can be positions of other pools
     .filter(p => p.token0 === dola.address && p.token1 === usdc.address && p.tickSpacing === 1 && p.liquidity.gt(0))
     .map(p => {

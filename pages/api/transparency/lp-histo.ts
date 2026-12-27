@@ -5,12 +5,11 @@ import { getAggregatedDataFromPools } from '@app/util/pools';
 export default async function handler(req, res) {
     const { cacheFirst, excludeCurrent, address } = req.query;
     const isExlcudeCurrent = excludeCurrent === 'true';
-    if (typeof address !== 'string' || isInvalidGenericParam(address) || isInvalidGenericParam(excludeCurrent)) {
+    if (isInvalidGenericParam(address) || isInvalidGenericParam(excludeCurrent)) {
         res.status(400).json({ msg: 'invalid request' });
         return;
     }
-    const revision = await getCacheFromRedis('liquidity-history-revision', false);
-    const cacheKey = `lp-history-aggregated-${address}-${isExlcudeCurrent ? '-exclude-current' : ''}v1.0.0-aero-${revision || 0}`
+    const cacheKey = `lp-history-aggregated-${address}-${isExlcudeCurrent ? '-exclude-current' : ''}v1.0.0`
 
     try {       
         const cacheDuration = 60;
@@ -33,7 +32,7 @@ export default async function handler(req, res) {
         const lpEntries = totalEntries.map((entry) => {
             return {
                 timestamp: entry.timestamp,
-                liquidity: entry.liquidity.filter((lp) => lp.address?.toLowerCase() === address?.toLowerCase()),
+                liquidity: entry.liquidity.filter((lp) => lp.address === address),
             }
         });
 

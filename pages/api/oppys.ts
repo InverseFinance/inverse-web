@@ -1,10 +1,9 @@
 import 'source-map-support'
-import { liquidityCacheKey } from './transparency/liquidity'
 import { getCacheFromRedis, redisSetWithTimestamp } from '@app/util/redis'
 import { getYieldOppys } from '@app/util/markets'
 
 export default async function handler(req, res) {
-  const cacheKey = `oppys-v1.0.5`;
+  const cacheKey = `oppys-v1.0.4`;
   const { cacheFirst } = req.query;
 
   try {
@@ -16,19 +15,7 @@ export default async function handler(req, res) {
       return
     }
 
-    const [pools, snapshot] = await Promise.all([
-      getYieldOppys(),
-      getCacheFromRedis(liquidityCacheKey, true, 300),
-    ]);
-    // DefiLlama can lag large withdrawals. Prefer fresh on-chain TVL for the migrated pools.
-    if (snapshot?.aeroBlock) {
-      const liquidity: { chainId: string, protocol: string, defillamaPoolId?: string, tvl: number }[] = snapshot.liquidity;
-      const rows = liquidity.filter(lp => lp.chainId === '1' && lp.protocol === 'AERO' && lp.defillamaPoolId);
-      for (const pool of pools) {
-        const row = rows.find(lp => lp.defillamaPoolId === pool.pool);
-        if (row) pool.tvlUsd = row.tvl;
-      }
-    }
+    const pools = await getYieldOppys();
 
     const resultData = {
       pools: pools,

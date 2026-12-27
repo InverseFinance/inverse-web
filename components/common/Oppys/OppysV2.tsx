@@ -1,5 +1,4 @@
 
-import aero from '@app/config/aero.js';
 import { useOppys } from '@app/hooks/useMarkets'
 import { NetworkIds, Token, YieldOppy } from '@app/types';
 import { homogeneizeLpName, shortenNumber } from '@app/util/markets';
@@ -22,7 +21,6 @@ const cleanProjectName = (project: string) => {
 }
 
 const poolLinks = {
-    ...aero.yieldLinks,
     'f763842a-e4db-418c-a0cb-9390b61cece8': 'https://app.balancer.fi/#/ethereum/pool/0x5b3240b6be3e7487d61cd1afdfc7fe4fa1d81e6400000000000000000000037b',
     'faf2dccc-dba6-476a-a7df-ba771927d62d': 'https://app.balancer.fi/#/ethereum/pool/0x441b8a1980f2f2e43a9397099d15cc2fe6d3625000020000000000000000035f',
     '8cd47cd4-7824-4a8d-aebd-d703d86beae2': 'https://velodrome.finance/liquidity/manage?address=0x43ce87a1ad20277b78cae52c7bcd5fc82a297551',
