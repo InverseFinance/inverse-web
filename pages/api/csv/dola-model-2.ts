@@ -51,6 +51,7 @@ export default async (req, res) => {
             dbrTriPoolBalanceBn,
             dbrTriPoolBalance2Bn,
             uniswapV4PoolManagerBalanceBn,
+            dbrDolaDbrPoolBalanceBn,
             dbrPriceData,
             aaveRes,
             jrDolaRateBn,
@@ -63,6 +64,7 @@ export default async (req, res) => {
             dbrContract.balanceOf('0xC7DE47b9Ca2Fc753D6a2F167D8b3e19c6D18b19a'),
             dbrContract.balanceOf('0x66da369fC5dBBa0774Da70546Bd20F2B242Cd34d'),
             dbrContract.balanceOf('0x000000000004444c5dc75cB358380D2e3dE08A90'),
+            dbrContract.balanceOf('0x602462247fF487FBf3E091f98D505F73a205e3A0'),
             getDbrPrice(provider),
             fetch("https://api.v3.aave.com/graphql", {
                 "headers": {
@@ -86,7 +88,7 @@ export default async (req, res) => {
             // fetcher30sectimeout(`https://aave-api-v2.aave.com/data/rates-history?reserveId=0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb480x2f39d218133AFaB8F2B819B1066c7E434Ad94E9e1&from=${sevenDaysAgoTsInSecs}&resolutionInHours=6`),
         ]);
 
-        // feds + exceptions, dolacrvusd, dolausd+, dola-usdc op aura, dola-usdc uni v3, dola-inv uni v3, dola-3pool
+        // feds + exceptions, dolacrvusd, dolausd+, dola-usdc op aura, dola-usdc uni v3, dola-inv uni v3, dola-3pool, dola-dbr
         const exceptions = [
             '0x8272e1a3dbef607c04aa6e5bd3a1a134c8ac063b',
             '0x5a473b418193C6a3967aF0913135534B7b3B23E9',
@@ -94,6 +96,7 @@ export default async (req, res) => {
             '0x7c082BF85e01f9bB343dbb460A14e51F67C58cFB',
             '0xbD1F921786e12a80F2184E4d6A5cAcB25dc673c9',
             '0xAA5A67c256e27A5d80712c51971408db3370927D',
+            '0x602462247fF487FBf3E091f98D505F73a205e3A0',
         ].concat(includeList).map(ad => ad.toLowerCase());
 
         const feds = liquidityData.liquidity.filter(d => d.isFed || exceptions.includes(d.address.toLowerCase()));
@@ -109,7 +112,7 @@ export default async (req, res) => {
 
         const jrDolaRate = getBnToNumber(jrDolaRateBn);
 
-        let csvData = `DOLA bad debt:,${currentDolaBadDebt},FiRM borrows:,${totalBorrowsOnFirm},DSA DOLA bal:,${dolaStakingData.dsaTotalSupply},DSA dbrYearlyEarnings:,${dolaStakingData.dsaYearlyDbrEarnings},DBR replenishments (30d):,${dbrReplenished30d},DBR balance in LPs:,${getBnToNumber(dbrTriPoolBalanceBn.add(dbrTriPoolBalance2Bn.add(uniswapV4PoolManagerBalanceBn))).toFixed(0)},DBR circ supply:,${Number(dbrCirculatingSupply).toFixed(0)},DBR price (in dola):,${Number(dbrPrice).toFixed(4)},Aave USDC 7d avg borrow APR:,${Number(aave7dAvgRate).toFixed(2)},jrDOLA yearly rewards:,${jrDolaRate}\n`;
+        let csvData = `DOLA bad debt:,${currentDolaBadDebt},FiRM borrows:,${totalBorrowsOnFirm},DSA DOLA bal:,${dolaStakingData.dsaTotalSupply},DSA dbrYearlyEarnings:,${dolaStakingData.dsaYearlyDbrEarnings},DBR replenishments (30d):,${dbrReplenished30d},DBR balance in LPs:,${getBnToNumber(dbrTriPoolBalanceBn.add(dbrDolaDbrPoolBalanceBn).add(dbrTriPoolBalance2Bn.add(uniswapV4PoolManagerBalanceBn))).toFixed(0)},DBR circ supply:,${Number(dbrCirculatingSupply).toFixed(0)},DBR price (in dola):,${Number(dbrPrice).toFixed(4)},Aave USDC 7d avg borrow APR:,${Number(aave7dAvgRate).toFixed(2)},jrDOLA yearly rewards:,${jrDolaRate}\n`;
         csvData += `Liquidity Cache:,~5min,Liquidity timestamp:,${liquidityData.timestamp},Bad debt timestamp:,${badDebtData.timestamp}, DSA timestamp:,${dolaStakingData.timestamp},\n`;
         csvData += `LP,Fed or Project,Fed Supply,RootLP DOLA balance,Pairing Depth ($ or amount),Fed PoL\n`;
         feds.forEach((lp) => {
