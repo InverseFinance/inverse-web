@@ -9,6 +9,7 @@ import { getBnToNumber, getYieldOppys } from '@app/util/markets'
 import { CHAIN_TOKENS } from '@app/variables/tokens';
 import { fedOverviewCacheKey } from './fed-overview';
 import { getCurveNestedLpData, getLPBalances, getUniV3PositionsOf } from '@app/util/contracts';
+import { getAeroClPositions } from '@app/util/aero';
 import { pricesCacheKey } from '../prices';
 import { PROTOCOLS_BY_IMG, PROTOCOL_DEFILLAMA_MAPPING } from '@app/variables/images';
 import { NETWORKS_BY_CHAIN_ID } from '@app/config/networks';
@@ -154,6 +155,13 @@ export default async function handler(req, res) {
                         // owned.bondsManager = getBnToNumber(await contract.balanceOf(OP_BOND_MANAGER));
                         owned.treasuryContract = getBnToNumber(await contract.balanceOf(TREASURY));
                     }
+                } else if (protocol === 'AERO' && lp.chainId === NetworkIds.mainnet) {
+                    // worth of the tokens in the twg positions: with several price ranges, the share of the active liquidity is not the share of the tvl
+                    const twgPositions = await getAeroClPositions(TWG.address, lp, provider);
+                    owned.twg = subBalances.reduce((prev: number, curr: Token, i: number) => {
+                        const amount = twgPositions.reduce((sum, { amounts }) => sum + amounts[i], 0);
+                        return prev + amount * (prices[curr.coingeckoId || curr.symbol] || 1);
+                    }, 0);
                 } else {
                     // univ3 pool liquidity
                     const univ3liquidity = getBnToNumber(await (new Contract((lp.uniV3Pool || lp.address), ['function liquidity() public view returns (uint)'], provider)).liquidity());
@@ -164,8 +172,9 @@ export default async function handler(req, res) {
                     const share = univ3liquidity ? univ3liquidityOwnedByTWG / univ3liquidity : 0;
                     owned.twg = share * tvl;
                 }
-                ownedAmount = Object.values(owned).reduce((prev, curr) => prev + curr, 0)
-                    * (lp.isStable && !/SDOLA/i.test(lp.symbol) ? virtualLpPrice : (prices[lp.coingeckoId || lp.symbol] || 1));
+                // the owned amounts of the concentrated liquidity pools are already in usd
+                const ownedPrice = lp.isUniV3 ? 1 : lp.isStable && !/SDOLA/i.test(lp.symbol) ? virtualLpPrice : (prices[lp.coingeckoId || lp.symbol] || 1);
+                ownedAmount = Object.values(owned).reduce((prev, curr) => prev + curr, 0) * ownedPrice;
             } else {
                 ownedAmount = fedPolData.dontUseSupplyForPolCalc ? fedPolData.lpBalance * fedPolData.lpPrice : fedPolData.supply;
             }
